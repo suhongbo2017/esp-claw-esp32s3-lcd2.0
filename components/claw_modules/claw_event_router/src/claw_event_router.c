@@ -2700,6 +2700,10 @@ esp_err_t claw_event_router_publish(const claw_event_t *event)
         return ESP_ERR_INVALID_ARG;
     }
 
+    if (s_runtime->config.event_hook) {
+        s_runtime->config.event_hook(event, s_runtime->config.event_hook_user_ctx);
+    }
+
     err = claw_event_clone(event, &cloned);
     if (err != ESP_OK) {
         return err;

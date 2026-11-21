@@ -67,9 +67,13 @@ static void theme_button_task(void *arg)
             stable = level;
             count = 0;
             if (level == 0) {
-                /* pressed (active low) */
-                ESP_LOGI(SYSTEM_UI_TAG, "theme button pressed");
-                if (system_ui_flip_next_theme() != ESP_OK) {
+                /* pressed (active low): scroll the chat view, otherwise switch theme */
+                ESP_LOGI(SYSTEM_UI_TAG, "button pressed");
+                if (system_ui_chat_is_visible()) {
+                    if (system_ui_chat_page_down() != ESP_OK) {
+                        ESP_LOGW(SYSTEM_UI_TAG, "chat page down failed");
+                    }
+                } else if (system_ui_flip_next_theme() != ESP_OK) {
                     ESP_LOGW(SYSTEM_UI_TAG, "theme switch failed");
                 }
             }

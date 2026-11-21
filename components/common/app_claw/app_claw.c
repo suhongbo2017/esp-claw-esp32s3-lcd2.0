@@ -589,6 +589,70 @@ static esp_err_t app_claw_delete_session_history(const char *session_id,
 }
 #endif
 
+#if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
+/* Mirror the conversation on the device screen.
+ *
+ * Router hook: sees every published event.
+ *  - inbound user text (IM / local web chat) opens the conversation view with a
+ *    pending indicator;
+ *  - the agent's final answer (source_cap=agent, event_type=out_message) fills it;
+ *  - reasoning / stage events (source_cap=stage) are intentionally ignored.
+ */
+static bool app_claw_event_is_user_text(const claw_event_t *event)
+{
+    if (!event->text || !event->text[0]) {
+        return false;
+    }
+    if (strcmp(event->event_type, "message") != 0) {
+        return false;
+    }
+    if (event->content_type[0] && strcmp(event->content_type, "text") != 0) {
+        return false;
+    }
+    /* Device-side automation must not open the chat view. */
+    if (strcmp(event->source_cap, "stage") == 0 ||
+            strcmp(event->source_cap, "agent") == 0 ||
+            strcmp(event->source_cap, "claw_core") == 0 ||
+            strcmp(event->source_cap, "app_claw") == 0) {
+        return false;
+    }
+    return true;
+}
+
+static bool app_claw_event_is_agent_reply(const claw_event_t *event)
+{
+    if (!event->text || !event->text[0]) {
+        return false;
+    }
+    /* The core publishes the final answer as source_cap=claw_core (older builds
+     * used "agent"); both are accepted. Stage/reasoning events use
+     * event_type=agent_stage and are ignored. */
+    if (strcmp(event->event_type, "out_message") != 0) {
+        return false;
+    }
+    return strcmp(event->source_cap, "claw_core") == 0 ||
+           strcmp(event->source_cap, "agent") == 0;
+}
+
+static void app_claw_router_event_hook(const claw_event_t *event, void *user_ctx)
+{
+    (void)user_ctx;
+    if (!event) {
+        return;
+    }
+    ESP_LOGD(TAG, "hook: cap=%s type=%s started=%d", event->source_cap, event->event_type,
+             (int)system_ui_is_started());
+    if (!system_ui_is_started()) {
+        return;
+    }
+    if (app_claw_event_is_agent_reply(event)) {
+        (void)system_ui_chat_add_reply(event->text);
+    } else if (app_claw_event_is_user_text(event)) {
+        (void)system_ui_chat_add_user(event->text);
+    }
+}
+#endif
+
 esp_err_t app_claw_ui_start(void)
 {
 #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
@@ -846,6 +910,9 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
         .task_core = tskNO_AFFINITY,
         .agent_submit_timeout_ms = 1000,
         .default_route_messages_to_agent = false,
+#if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
+        .event_hook = app_claw_router_event_hook,
+#endif
     };
 #endif
     if (!config) {

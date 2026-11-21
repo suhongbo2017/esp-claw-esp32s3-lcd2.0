@@ -33,6 +33,14 @@ esp_err_t system_ui_theme_button_start(void);
 /* Cycle the home-screen theme (writes ui_theme.txt and reloads the home screen). */
 esp_err_t system_ui_flip_next_theme(void);
 
+/* Conversation view: white background, black text, bubbles with timestamps.
+ * Only final answers are shown; reasoning events are ignored. */
+esp_err_t system_ui_chat_add_user(const char *text);
+esp_err_t system_ui_chat_add_reply(const char *text);
+esp_err_t system_ui_chat_page_down(void);
+bool system_ui_chat_is_visible(void);
+void system_ui_chat_hide(void);
+
 #ifdef __cplusplus
 }
 #endif

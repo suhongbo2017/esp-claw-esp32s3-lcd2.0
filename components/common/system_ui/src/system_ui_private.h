@@ -136,6 +136,9 @@ typedef enum {
     SYSTEM_UI_WORK_EVENT_JOBS_REFRESH,
     SYSTEM_UI_WORK_EVENT_JOBS_ACTION,
     SYSTEM_UI_WORK_EVENT_NETWORK_STATUS,
+    SYSTEM_UI_WORK_EVENT_CHAT_USER,
+    SYSTEM_UI_WORK_EVENT_CHAT_REPLY,
+    SYSTEM_UI_WORK_EVENT_CHAT_PAGE,
 } system_ui_work_event_type_t;
 
 typedef enum {
@@ -160,6 +163,9 @@ typedef struct {
             bool sta_connected;
             char ap_ssid[64];
         } network_status;
+        struct {
+            char *text;   /* heap buffer, freed by the UI event task */
+        } chat;
     };
     char launcher_id[SYSTEM_UI_LAUNCHER_ID_LEN];
     char launcher_title[SYSTEM_UI_LAUNCHER_TITLE_LEN];
@@ -281,6 +287,14 @@ esp_err_t system_ui_flip_next_theme(void);
 
 /* Optional theme-switch button (enabled by CLAW_PATH_DATA/static/ui_button.txt). */
 esp_err_t system_ui_theme_button_start(void);
+
+/* Conversation view (rendered on lv_layer_top above the home screen). */
+void system_ui_chat_delete_locked(void);
+void system_ui_chat_add_user_locked(const char *text);
+void system_ui_chat_add_reply_locked(const char *text);
+void system_ui_chat_hide_locked(void);
+bool system_ui_chat_page_down_locked(void);
+bool system_ui_chat_is_visible(void);
 
 /* Chinese lunar calendar helpers. */
 esp_err_t system_ui_lunar_from_solar(int year, int month, int day,

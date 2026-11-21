@@ -115,6 +115,25 @@ static void system_ui_handle_jobs_action_event(const system_ui_work_event_t *eve
     }
 }
 
+static void system_ui_handle_chat_event(const system_ui_work_event_t *event)
+{
+    if (system_ui_lock() != ESP_OK) {
+        free(event->chat.text);
+        return;
+    }
+    if (s_ui.started && event->generation == s_ui.generation) {
+        if (event->type == SYSTEM_UI_WORK_EVENT_CHAT_USER) {
+            system_ui_chat_add_user_locked(event->chat.text);
+        } else if (event->type == SYSTEM_UI_WORK_EVENT_CHAT_PAGE) {
+            (void)system_ui_chat_page_down_locked();
+        } else {
+            system_ui_chat_add_reply_locked(event->chat.text);
+        }
+    }
+    system_ui_unlock();
+    free(event->chat.text);
+}
+
 static void system_ui_handle_network_status_event(const system_ui_work_event_t *event)
 {
     if (system_ui_lock() != ESP_OK) {
@@ -174,6 +193,11 @@ static void system_ui_event_task(void *arg)
             break;
         case SYSTEM_UI_WORK_EVENT_NETWORK_STATUS:
             system_ui_handle_network_status_event(&event);
+            break;
+        case SYSTEM_UI_WORK_EVENT_CHAT_USER:
+        case SYSTEM_UI_WORK_EVENT_CHAT_REPLY:
+        case SYSTEM_UI_WORK_EVENT_CHAT_PAGE:
+            system_ui_handle_chat_event(&event);
             break;
         case SYSTEM_UI_WORK_EVENT_STOP:
         default:
@@ -522,4 +546,63 @@ void system_ui_load_screen_locked(lv_obj_t *screen)
         return;
     }
     lv_screen_load(screen);
+}
+
+esp_err_t system_ui_chat_add_user(const char *text)
+{
+    ESP_RETURN_ON_FALSE(text && text[0], ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "chat text missing");
+    ESP_RETURN_ON_FALSE(s_ui.started, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "runtime not started");
+
+    char *copy = strdup(text);
+    ESP_RETURN_ON_FALSE(copy, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "chat text alloc failed");
+
+    system_ui_work_event_t event = {
+        .type = SYSTEM_UI_WORK_EVENT_CHAT_USER,
+        .generation = s_ui.generation,
+    };
+    event.chat.text = copy;
+    esp_err_t err = system_ui_post_work_event(&event, 0);
+    if (err != ESP_OK) {
+        free(copy);
+    }
+    return err;
+}
+
+esp_err_t system_ui_chat_add_reply(const char *text)
+{
+    ESP_RETURN_ON_FALSE(text && text[0], ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "chat text missing");
+    ESP_RETURN_ON_FALSE(s_ui.started, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "runtime not started");
+
+    char *copy = strdup(text);
+    ESP_RETURN_ON_FALSE(copy, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "chat text alloc failed");
+
+    system_ui_work_event_t event = {
+        .type = SYSTEM_UI_WORK_EVENT_CHAT_REPLY,
+        .generation = s_ui.generation,
+    };
+    event.chat.text = copy;
+    esp_err_t err = system_ui_post_work_event(&event, 0);
+    if (err != ESP_OK) {
+        free(copy);
+    }
+    return err;
+}
+
+esp_err_t system_ui_chat_page_down(void)
+{
+    ESP_RETURN_ON_FALSE(s_ui.started, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "runtime not started");
+    system_ui_work_event_t event = {
+        .type = SYSTEM_UI_WORK_EVENT_CHAT_PAGE,
+        .generation = s_ui.generation,
+    };
+    return system_ui_post_work_event(&event, 0);
+}
+
+void system_ui_chat_hide(void)
+{
+    if (system_ui_lock() != ESP_OK) {
+        return;
+    }
+    system_ui_chat_hide_locked();
+    system_ui_unlock();
 }

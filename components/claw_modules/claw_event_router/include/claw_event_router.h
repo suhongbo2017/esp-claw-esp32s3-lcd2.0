@@ -25,6 +25,10 @@ typedef esp_err_t (*claw_event_router_outbound_resolver_fn)(const claw_event_t *
                                                             size_t cap_name_size,
                                                             void *user_ctx);
 
+/* Optional observer invoked for every published event, before it is queued.
+ * Used to mirror conversations on the device screen. Must be non-blocking. */
+typedef void (*claw_event_router_event_hook_fn)(const claw_event_t *event, void *user_ctx);
+
 typedef struct {
     const char *rules_path;
     /** Optional read-only fallback used to replace rules_path when it cannot be read or validated. */
@@ -40,6 +44,9 @@ typedef struct {
     bool default_route_messages_to_agent;
     claw_event_router_outbound_resolver_fn outbound_resolver;
     void *outbound_resolver_user_ctx;
+    /** Optional observer for every published event (may be NULL). */
+    claw_event_router_event_hook_fn event_hook;
+    void *event_hook_user_ctx;
 } claw_event_router_config_t;
 
 typedef struct {

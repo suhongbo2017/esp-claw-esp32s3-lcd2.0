@@ -152,11 +152,13 @@ wifi --status                                         # 查看 IP / 连接状态
 |---|---|
 | `components/common/system_ui/src/flip_clock.c` | 翻页钟布局、主题表、翻页动画、信息区刷新（新增，~600 行） |
 | `components/common/system_ui/src/lunar_calc.c` | 公历→农历换算（1900–2100 数据表）+ 中文格式化（新增） |
-| `components/common/system_ui/src/theme_button.c` | 主题切换按钮轮询任务（新增） |
+| `components/common/system_ui/src/chat_view.c` | 对话视图：白底黑字气泡消息流 + 时间戳 + 按钮翻页（新增） |
+| `components/common/system_ui/src/theme_button.c` | 硬件按钮：时钟界面切主题 / 对话界面翻页（新增） |
+| `components/claw_modules/claw_event_router/*` | 新增可选事件观察者钩子 `event_hook`（修改） |
 | `components/common/system_ui/src/home_screen.c` | 主页创建；按 `ui_style.txt` 分流到翻页钟或经典时钟（修改） |
 | `components/common/system_ui/src/font_assets.c` | 新增 20 px 小字号字体实例 `s_ui.small_font`（修改） |
 | `components/common/system_ui/include/system_ui.h` | 对外新增 `system_ui_theme_button_start()` / `system_ui_flip_next_theme()`（修改） |
-| `components/common/app_claw/app_claw.c` | UI 启动后拉起主题按钮任务（修改） |
+| `components/common/app_claw/app_claw.c` | UI 启动后拉起按钮任务；注册路由事件钩子把对话镜像到屏幕（修改） |
 
 ### 4.2 布局（320×240）
 
@@ -198,13 +200,54 @@ flip2（大时分 + 小秒）
 
 新增主题时只需在 `s_themes[]` 追加一项并增大 `FLIP_THEME_COUNT`。
 
-### 4.5 按钮切换
+### 4.5 对话视图（与 ESP-Claw 对话时接管屏幕）
+
+**触发链路**
+
+```
+IM / 本地 WebChat 消息
+   → claw_event_router_publish()
+        → event_hook（app_claw_router_event_hook）
+             ├─ 用户文本事件（event_type=message）→ system_ui_chat_add_user()
+             └─ 最终回答（event_type=out_message）→ system_ui_chat_add_reply()
+   → ... 既有路由/Agent 流程不变
+```
+
+- 钩子在 `claw_event_router_publish()` 入队前调用（非阻塞），一处即可覆盖 IM 入站与 Agent 出站。
+- **只显示最终回答**；`stage / agent_stage`（思考过程）、`agent_accepted` 等事件被过滤。
+- 回答事件的 `source_cap` 实际是 **`claw_core`**（老版本为 `agent`），两者都接受。
+
+**界面**（`chat_view.c`，`lv_layer_top` 浮层，不破坏时钟状态）
+
+| 元素 | 样式 |
+|---|---|
+| 画布 | 纯白 `#ffffff`，黑字 `#101014` |
+| 标题栏 | `ESP-Claw`，底部 1px 分隔线，高 28 |
+| 用户消息 | 浅灰气泡 `#f1f1f3`，右对齐，角色行 `你  HH:MM` |
+| 回答 | 白底气泡 + 1px 黑色描边，左对齐，角色行 `ESP-Claw  HH:MM` |
+| 底部状态 | 等待回答时显示蓝色「思考中…」 |
+| 保留条数 | 最多 6 条，超出丢弃最旧的（内存有界） |
+| 归位 | 新消息重置计时；30 s 无操作自动隐藏回到时钟 |
+
+**按钮语义（同一个按钮，按上下文区分）**
+
+| 当前界面 | 按下后 |
+|---|---|
+| 时钟 | 切换主题（`system_ui_flip_next_theme()`） |
+| 对话（未到底） | 向下翻一页（视口高 − 40 px，动画滚动），并重置 30 s 计时 |
+| 对话（到底） | 关闭对话，回到时钟 |
+
+**已知限制**：串口 CLI 的 `ask` 命令直接调用 core，不发布 `out_message` 事件，因此 CLI 对话不会弹出该视图；IM 与网页端聊天正常。
+
+**线程模型**：按钮任务与路由钩子都不直接操作 LVGL，统一通过 `system_ui_post_work_event()`（`CHAT_USER` / `CHAT_REPLY` / `CHAT_PAGE`）投递到 UI 事件任务；文本用堆内存传参，由 UI 任务释放。
+
+### 4.6 按钮切换
 
 - 在 `/fatfs/static/ui_button.txt` 写入 GPIO 编号（如 `9`）后重启生效
 - 接线：GPIO ↔ 按键 ↔ GND，内部上拉，20 ms 轮询 + 3 次采样去抖
 - 按下 → `system_ui_flip_next_theme()`：写 `ui_theme.txt` → `system_ui_reload_home()` 立即重绘（无需重启）
 
-### 4.6 农历
+### 4.7 农历
 
 - 数据表 `s_lunar_info[]`（1900–2100，来自 solarlunar 的 lunarInfo 编码）
 - 编码：bit0-3 闰月，bit16 闰月大/小，bit15-4 各月大小
@@ -212,7 +255,7 @@ flip2（大时分 + 小秒）
 - 闰月处理使用 `leap_used` 标志，避免闰月槽位被重复消费
 - 已用 2024/2025/2026 春节、2026-11-20（十月十二）、2025-10-06（八月十五）、2025 闰六月 验证
 
-### 4.7 字体
+### 4.8 字体
 
 - UI 字体路径 `fonts/NotoSansSC-Regular-sub.ttf`，解析时 **DATA 优先于 /system**
 - 当前 DATA 里放的是 **Noto Sans SC Bold (700) 子集 + 60 个 LVGL 符号**（约 1.07 MB）
@@ -290,7 +333,7 @@ temp     = temp_raw * 200 / 1048576 - 50
 | PIR 假触发 | 5 V 由升压模块供电时存在纹波噪声（示波器可见周期脉冲）；软件 1.5 s 去抖已缓解，根治需换干净 5 V 或加 100 µF 电容。UI 已移除感应显示 |
 | 音频 | 未接 I2S 器件，开机日志的 `audio_dac/audio_adc` 报错可忽略 |
 | 底部空白区 | y≈170–240 预留，可接：通知滚动条、天气、3×3 LED 状态映射、系统负载等 |
-| 主题按钮 | 代码就绪，待接按键并写入 `ui_button.txt` |
+| 硬件按钮（GPIO21） | 主题切换/对话翻页双语义已实现；`ui_button.txt=21` 已配置；物理按键尚未焊接，仅用短接验证过主题切换 |
 | 农历节气/节日 | 仅实现年月日，节气与节日未做 |
 
 ---

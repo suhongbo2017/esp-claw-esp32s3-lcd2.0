@@ -219,7 +219,49 @@
 
 ---
 
-## 阶段 5 · 文档与提交
+## 阶段 5 · 对话视图（与 ESP-Claw 对话时接管屏幕）
+
+### L34 路由层新增事件观察者钩子
+- **动机**：需要在不改各 IM 通道的前提下，拿到"用户消息"和"最终回答"两类事件。
+- **改动**：`claw_event_router_config_t` 增加可选 `event_hook` / `event_hook_user_ctx`；在 `claw_event_router_publish()` 入队前调用（非阻塞）。
+- **文件**：`components/claw_modules/claw_event_router/{include/claw_event_router.h,src/claw_event_router.c}`
+- **验证**：开机日志 `hook: cap=app_claw type=startup started=1`。
+- **注意**：配置结构体是 `s_runtime->config = *config` 整体拷贝，新增字段自动生效。
+
+### L35 对话视图初版（单标签 + 30 s 归位）
+- **改动**：新增 `system_ui/src/chat_view.c`（白底黑字，`lv_layer_top` 浮层），新增 UI 工作事件 `CHAT_BEGIN` / `CHAT_REPLY`，公开 `system_ui_chat_*` API。
+- **app_claw**：注册 `app_claw_router_event_hook()` 分流两类事件。
+- **踩坑**：第一版把钩子误插到 `cap_scheduler` 配置里（两处都有 `.publish_event`），需改为写入 `router_config`。
+- **踩坑**：调试日志用 `ESP_LOGD` 默认不输出，误判"钩子未触发"，改用 `ESP_LOGI` 才定位到真正问题。
+
+### L36 BUG：回答永远不显示
+- **现象**：用户消息能触发「思考中」，但回答永远不来。
+- **根因**：最终回答事件的 `source_cap` 是 **`claw_core`**，而匹配条件写的是 `agent`。
+- **修复**：`source_cap ∈ {claw_core, agent}` 且 `event_type == out_message`；同时把 `claw_core` 加入"非用户消息"排除列表。
+- **验证**：`hook: cap=claw_core type=out_message` → `chat view: reply 9 bytes`。
+
+### L37 长文本溢出 → 自动滚动（提词器）
+- **现象**：回答超过约 6 行时无法完整显示。
+- **改动**：正文改为固定高度**视口容器 + 内部标签**；`lv_obj_update_layout()` 实测文本高度，溢出则以 22 px/s 线性上滚，归位计时按滚动时长动态延长（滚动时长 + 5 s）。
+- **验证**：`chat view: scroll 288 px over 13090 ms`。
+
+### L38 气泡消息流 + 时间戳 + 按钮翻页（最终形态）
+- **改动**（重写 `chat_view.c`）：
+  - 消息列表（flex 列布局），每条 = 角色行（`你` / `ESP-Claw` + `HH:MM`）+ 气泡
+  - 用户气泡浅灰右对齐；回答气泡白底黑描边左对齐；最多保留 6 条，超出删最旧
+  - 新消息自动滚到最新；30 s 无操作自动归位
+- **按钮双语义**（`theme_button.c`）：对话可见 → `system_ui_chat_page_down()`（翻一页，到底则关闭）；否则 → `system_ui_flip_next_theme()`。
+- **验证**：
+  ```
+  chat: user message queued
+  chat: reply 154 bytes
+  chat: closed by button        (按键到底关闭时)
+  ```
+- **遗留**：CLI `ask` 不发布 `out_message`，串口对话不弹视图（IM / 网页端正常）。
+
+---
+
+## 阶段 6 · 文档与提交
 
 ### L32 文档
 - 新增 `HANDOVER.md`（接线、编译烧录、运行时文件、UI 架构、脚本、已知问题、复现步骤）。
@@ -246,3 +288,7 @@
 | 链接 `undefined reference` | 新增源文件未 reconfigure | `idf.py reconfigure` |
 | 烧录后配置丢 / 字体回退 | 烧了 `storage.bin` 覆盖 DATA | 重新上传 §3 文件 |
 | GPIO 恒高/恒低、数据无响应 | 未共地 / 电源带载不足 / 引脚被占 | 万用表、`hwmap`、`lua --jobs` |
+| 对话视图不出现 | 事件未走 `publish` / source_cap 不匹配 | 日志 `hook: cap=... type=...`、`chat:` 前缀 |
+| 对话视图显示思考过程 | 过滤条件漏了 `stage`/`agent_stage` | `app_claw_event_is_user_text()` |
+| 长回答显示不全 | 气泡列表滚动未触发 / 视口高度算错 | 日志 `chat: reply N bytes`、`lv_obj_update_layout` |
+| 按键行为不符预期 | 对话可见时按键语义变为"翻页" | `system_ui_chat_is_visible()` |
