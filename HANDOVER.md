@@ -5,6 +5,7 @@
 
 > 上游仓库：<https://github.com/espressif/esp-claw>
 > 本机固件基线：`master` @ `50072775`
+> 完整开发时间线与历史 BUG 根因见 [`DEVLOG.md`](DEVLOG.md)
 
 ---
 

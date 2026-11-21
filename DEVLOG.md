@@ -1,0 +1,248 @@
+# 开发流程记录（DEVLOG）
+
+按时间顺序记录本次定制开发的全部改动，用于后期 BUG 回溯。
+每条包含：**动机 → 改动 → 文件 → 验证 → 遗留/根因**。
+架构与接线说明见 [`HANDOVER.md`](HANDOVER.md)。
+
+- 开发日期：2026-11-19 ~ 2026-11-20
+- 基线：`master` @ `50072775`
+- 提交：`e16250ca`
+- 目标板：ESP32-S3 DevKitC-1（实际 **N16R8**：16 MB Flash + 8 MB Octal PSRAM），串口 COM25
+- 环境：ESP-IDF v6.0.2 (`C:\esp-idf-6.0.2`)，Windows
+
+---
+
+## 阶段 0 · 仓库与环境
+
+### L1 仓库工作区为空（只有 .git）
+- **现象**：`git log` 正常，但工作目录无文件，`git status` 显示 1412 个删除。
+- **根因**：仓库含 `components/lua_modules/lua_module_ir/protocols/aux.electra.md`，`aux` 是 Windows 保留设备名，checkout 时 `invalid path` 中止，clone 的 checkout 阶段失败（对象库完整）。
+- **处理**：`git config core.protectNTFS false` + 重新 clone（GitHub 直连失败 → 走 `ghfast.top` 镜像），`git read-tree`/`checkout-index` 修复索引。
+- **影响**：仅本机文件系统，无代码影响。**注意**：该文件在 Windows 上始终无法落盘。
+
+### L2 编译环境打通
+- **改动**：`pip install esp-bmgr-assist`（`idf.py bmgr` 依赖）。
+- **坑 1**：git-bash 调用 `export.bat` 被拒绝 → 先清空 MSYS 变量：
+  `cmd //c "set MSYSTEM=&& cd /d C:\esp-idf-6.0.2 && call export.bat && ..."`
+- **坑 2**：`idf.py bmgr` 在 GBK 控制台崩溃（`UnicodeEncodeError: gbk`）→ `set PYTHONIOENCODING=utf-8`。
+- **验证**：`idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1_N32R16V_breadboard` 成功生成板级代码。
+
+### L3 ccache + 超长命令行导致编译失败（重要）
+- **现象**：`ninja: fatal: CreateProcess: The parameter is incorrect.` 编译到 `main/app_fs.c` 失败。
+- **根因**：本工程单条编译命令包含数百个 `-I`，超过 Windows 32767 字符上限；ccache 包装后无法启动子进程，且 ninja 不会自动使用响应文件。
+- **处理**：`build/CMakeFiles/rules.ninja` 打补丁 —— 去掉 `ccache ` 前缀 + 把 `$DEFINES $INCLUDES $FLAGS` 移入 `@$out.rsp`。
+- **脚本**：`tools/device_scripts/patch_rules_ninja.py`
+- **注意**：**每次 `idf.py reconfigure` / `bmgr` 后补丁会丢失**，必须重新执行，然后 `cd build && ninja`（不要再用 `idf.py build`）。
+
+### L4 Flash 容量改为 16 MB（实机是 N16R8，非 N32R16V）
+- **动机**：板模板按 32 MB 生成，8 MB 分区表放不下固件；实机自检为 16 MB flash。
+- **改动**：`components/gen_bmgr_codes/board_manager.defaults`（生成文件，未入库）追加：
+  ```
+  CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+  CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16MB.csv"
+  ```
+  并**删除**原 `CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y`（`flash_partition_defaults.cmake` 只取第一条 FLASHSIZE 行）。
+- **验证**：`sdkconfig` → `FLASHSIZE_16MB` + `partitions_16MB.csv`；启动日志 `SPI Flash Size : 16MB`，分区 `ota_0 5M / ota_1 5M / system 2600K / storage 3M`。
+- **影响范围**：CJK 分区/OTA 行为；改板配置后必须重新确认。
+
+### L5 首次烧录的一个坑：分区偏移写错
+- **现象**：手动指定偏移烧 `system.bin`/`storage.bin` 时用了 `0x520000 / 0x7e0000`，而实际是双 OTA 表。
+- **根因**：`ota_0` + `ota_1` 各 5 MB，`system` 在 `0xa20000`，`storage` 在 `0xcaa000`。
+- **处理**：以 `build/flash_args` 为准重烧；数据写进了 ota_1 区域（无破坏性影响）。
+- **教训**：**始终读 `build/flash_args`**，不要凭记忆写偏移。
+
+---
+
+## 阶段 1 · 屏幕（ST7789 320×240 SPI）
+
+### L6 屏幕接线确认（无需改代码）
+- 用户接线：SCL=GPIO4、SDA=GPIO5、RESET=GPIO6、DC/A0=GPIO7、CS=GPIO15、BL=3.3V。
+- 复核板模板 `esp32_S3_DevKitC_1_N32R16V_breadboard` 完全一致（SPI3_HOST，`data0_io_num=5`、`sclk_io_num=4`、`cs=15`、`dc=7`、`reset=6`）。
+- 验证：启动日志 `DEV_DISPLAY_LCD: Successfully initialized LCD display ... sub_type: spi`。
+
+### L7 颜色反色错误（invert_color）
+- **现象**：色条测试显示 ①青/蓝 ②紫 ③黄 —— 期望 ①红 ②绿 ③蓝。
+- **根因**：ST7789 需要反色，但用户这块屏不需要；模板 `invert_color: true`。
+- **改动**：`boards/.../board_devices.yaml` → `invert_color: false`；重跑 bmgr 重编重烧。
+- **验证**：`display_color_bars.lua` 显示红/绿/蓝正确。
+
+### L8 显示会话悬挂导致"画面卡死"
+- **现象**：跑 60 s 长驻黑屏脚本后画面冻结，System UI 不恢复。
+- **根因**：CLI `lua --run` 默认 `timeout_ms=60000`，脚本在 `delay` 中被强杀，未执行 `screen:close()`，display session 悬挂。
+- **处理**：用「open→立即 close」脚本强制释放；长期方案是所有脚本用**短周期 + 明确 close**，或用 `--run-async`。
+- **影响范围**：`display_service` 会话管理；后续所有 Lua 显示脚本都遵守该约束。
+
+### L9 背光改 PWM 调光（GPIO16）
+- **动机**：BL 直连 3.3V 满亮导致黑场发灰（LCD 漏光，硬件特性）。
+- **改动**：
+  - `board_peripherals.yaml`：`ledc_backlight` 去掉 `output_invert: true`（BL 高电平点亮），GPIO16、5 kHz、10 bit。
+  - `board_devices.yaml`：新增 `lcd_brightness`（`type: ledc_ctrl`，`default_percent: 70`）。
+- **验证**：`hwmap` 显示 `gpio:16 → ledc_backlight`（ref_count=2）；黑场明显变黑。
+- **风险**：`dev_ledc_ctrl` 把 `default_percent` 直接映射为占空比，若换成低电平点亮的屏需恢复 invert。
+
+---
+
+## 阶段 2 · 人体感应（HC-SR501，GPIO8）
+
+### L10 感应"不灵敏"与"恒 MOTION"
+- **排查过程**：
+  1. `pir_diag.lua` 60 s 恒 1 → `pir_diag3.lua` 逐秒打印 → 曾出现 8 s 高电平（说明硬件可用）。
+  2. 恒 MOTION 的真因之一：**上一次被杀死的 Lua 任务仍占用 GPIO8**，重启才释放。
+  3. 灵敏度电位器拧到头 + 延时电位器过长会造成"无反应/响应慢"；跳线需在 **H（可重复触发）**。
+- **结论**：接线与电位器配置问题，非固件 bug。
+
+### L11 共地问题（通用教训）
+- **现象**：万用表测「传感器 VCC ↔ ESP32 GND」为 0 V，但「VCC ↔ 外接电源 GND」正常。
+- **根因**：外接电源与 ESP32 **未共地**，GPIO 读到的是无参考电平。
+- **规则**：任何外接供电的外设，**GND ↔ ESP32 GND 必须连通**（灯带、传感器、舵机…）。
+
+### L12 5 V 供电选择
+- 板载 5V/VIN 实测仅 2.6 V（不适合作电源输出）；SR501 板载 LDO 压降大，接 ESP32 3V3 会异常 → 保持外接 5 V。
+
+### L13 周期性假触发（升压模块纹波）
+- **现象**：60 s 静默测试出现 6 次 MOTION/CLEAR，间隔约 10 s，脉冲宽 >1.5 s。
+- **根因**：3.7 V→5 V 升压模块轻载纹波，BISS0001 前端放大后误触发。
+- **缓解**：`pir_daemon.lua` 1.5 s 持续确认去抖（`CONFIRM_SAMPLES = 6 × 250 ms`）。
+- **根治（未执行）**：换干净 5 V 或传感器 VCC-GND 并 100 µF 电容。
+
+### L14 PIR 常驻守护 + 开机自启
+- **改动**：
+  - `pir_daemon.lua`：250 ms 轮询 + 去抖；有人亮状态页、无人 12 s 后显示 CLEAR 4 s 再还屏；板载 RGB（GPIO48）指示；写 `static/pir_state.txt`。
+  - 路由规则 `startup_pir_presence_daemon`：`boot_completed` → `run_script`（`async: true`）。
+- **验证**：开机日志 `matched rule=startup_pir_presence_daemon` + `Queued Lua async job ... timeout_ms=0`。
+- **后续**：该功能已从 UI 移除（见 L31），规则改为只启动气候守护。
+
+### L15 逻辑分析仪式波形显示（调试工具）
+- `pir_scope.lua`：整屏滚动波形（200 ms/列，约 64 s 窗口），绿=高、蓝=低、黄=边沿，底部显示高电平占比。
+- **用途**：一眼区分"周期窄脉冲（噪声）"与"宽绿带（真人）"；也用于观察 PIR 电位器调整效果。
+- **注意**：该脚本长期占用显示会话，属调试工具，不常驻。
+
+---
+
+## 阶段 3 · WS2812 灯带（GPIO9，3×3）
+
+### L16 不亮 → 共地 + 供电带载
+- **现象**：9 颗全灭。
+- **排查**：`led_strip` 模块可用（`CONFIG_APP_CLAW_LUA_MODULE_LED_STRIP=y`）；补共地后单颗暗红可亮。
+- **根因**：3.7 V→5 V 升压模块带载不足（9 颗全白 ≈ 540 mA），阶梯测试在"中红 → 全白"时崩溃。
+- **处理**：换充电宝 5 V 后 4 段阶梯（0.5 mA → 540 mA）全部通过。
+
+### L17 3×3 列映射标定
+- **方法**：三组分别点亮红/绿/蓝，让用户回报实际颜色，反推索引映射。
+- **结论**：物理第 n 颗 = 索引 n-1；列映射为 col1={0,5,6}、col2={1,4,7}、col3={2,3,8}（1 起编号 1,6,7 / 2,5,8 / 3,4,9）。
+
+### L18 灯珠损坏（未修复）
+- **现象**：只有第 2 颗定格绿色，改接 DIN 到第 2/3 颗均无响应。
+- **根因**：曾使用**电压未知的电源**，过压击穿 LED1（链路断开）与 LED2（数据接收半残、永久锁存绿色）。
+- **状态**：等更换新灯珠；接线时务必先实测 5.0 V，并在 DATA 串 330~470 Ω。
+
+---
+
+## 阶段 4 · System UI 改造（核心）
+
+### L19 设计阶段：先出效果图再动手
+- **产出**：`tools/ui_design/`（PIL 1:1 渲染 320×240）
+  - `ui_mockup.py`：三套布局（霓虹/渐变/卡片）
+  - `ui_mockup_flip.py`：翻页钟 D/E 两版
+  - `ui_palettes.py`：G/H/I/J 四套配色
+- **收益**：配色迭代不再需要反复编译烧录。
+
+### L20 翻页钟初版（flip1 / flip2）
+- **新增** `components/common/system_ui/src/flip_clock.c`：
+  - 布局由 `/fatfs/static/ui_style.txt` 决定：`flip1`（单行六卡）、`flip2`（大时分 + 小秒卡），其它值回落经典时钟
+  - 卡片 = 白底 + 铰链线 + 大号数字（tiny_ttf `clock_font`）
+  - 信息区：年份/日期/星期/农历/温度/湿度/WiFi
+- **修改** `home_screen.c`：`system_ui_create_home_tile_locked()` 内按 style 分流，经典时钟代码抽成 `system_ui_home_create_classic_clock_locked()`。
+- **修改** `font_assets.c`：新增 `s_ui.small_font`（短边 8.5%，约 20 px）。
+- **编译坑**：新源文件需 `idf.py reconfigure` 才能被 `SRC_DIRS` 收录（否则链接期 `undefined reference`）。
+- **编译坑**：`char year[8]` + `%d` 触发 `-Werror=format-truncation`，扩到 16 字节。
+
+### L21 翻页动画
+- **实现**：每张卡拆成「卡身 label（新数字）+ 上半翻盖（旧数字）」，翻盖高度 `h/2 → 0`，`lv_anim` + `ease_in` + 220 ms。
+- **细节**：翻盖内 label 高度设为**整卡高**，使裁切恰好是字形上半部分。
+- **教训**：最初写成 28 px 字号 + 中文标签 → `measure_text failed: ESP_ERR_NOT_FOUND`，因为内置字体无中文字形、字号也必须落在 8..64。
+
+### L22 配色迭代（3 轮）
+1. **黑底霓虹**（绿/青）→ 用户觉得 OK 但要求"黑黄红白"
+2. **黑黄红白**：白卡+黄秒卡+红边 + 红/黄信息块 → 用户评价"太丑"
+3. **黑金极简**（I 方案）：纯黑 + 全白卡 + 琥珀点缀 → 接受
+4. **最终重构**：用户提出规则「背景定死黑/白 + 文字反色；每组内容独立彩色背景」
+   - 实现 `flip_ink_for(bg)`：`luma = 0.299R+0.587G+0.114B ≥ 140 → 黑字`，否则白字
+   - 每组一张彩色块：时钟黄、秒白、年份蓝、日期红、星期青、农历紫、温度橙、湿度天蓝、WiFi 深灰
+
+### L23 主题系统（5 套）+ 按钮切换
+- **改动**：`flip_clock.c` 内 `s_themes[FLIP_THEME_COUNT]`；`/fatfs/static/ui_theme.txt` 选择；`flip_ink_for()` 自动决定文字色。
+- **新增** `theme_button.c`：GPIO 轮询（20 ms × 3 次去抖），按下 → `system_ui_flip_next_theme()`（写 theme 文件 + `system_ui_reload_home()`）。
+- **启用条件**：`/fatfs/static/ui_button.txt` 存在且含 GPIO 编号；否则任务不创建。
+- **对外 API**：`system_ui.h` 增 `system_ui_theme_button_start()`、`system_ui_flip_next_theme()`；`app_claw.c` 在 UI 启动后调用。
+- **坑**：`app_claw.c` 只 include 公开头，私有声明不够 → 必须在 `include/system_ui.h` 暴露。
+
+### L24 农历接入与两次算法修复
+- **新增** `lunar_calc.c`：1900–2100 `lunarInfo` 数据表（来自 solarlunar）+ 转换 + 中文格式化（正/二/…/腊 + 初一/廿一/三十）。
+- **Bug 1**：初始偏移量把**农历年长**当公历年累计，导致偏移偏差 3~10 天（2024 春节算成正月初十）。
+  → 改为纯**公历**天数累计（基准 1900-01-31）。
+- **Bug 2**：闰月槽位被重复插入（2025 闰六月），闰月后所有月份全错（2025-10-06 算成闰六月十六）。
+  → 引入 `leap_used` 标志，闰月槽位只消费一次。
+- **验证集**：2024/2025/2026 春节、2026-11-20=十月十二、2025-10-06=八月十五、2025 闰六月初八。
+
+### L25 字体加粗（DATA 分区替换）
+- **做法**：DATA 分区字体优先于 `/system`，因此上传同名文件到 `/fatfs/fonts/NotoSansSC-Regular-sub.ttf` 即可全 UI 变粗。
+- **生成**：`http(s)://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.0.18/files/...-700-normal.woff2` → fontTools 转 TTF → 项目自带 `tools/font_subset/subset_font.py` 裁剪（含 `--symbol-font` FontAwesome5 woff 合并 60 个 LVGL 符号）。
+- **坑**：首次子集只用了 `--text`，导致 `LV_SYMBOL_WIFI` 缺失 → 必须带 `--symbol-text tools/font_subset/lvgl_symbols.txt`。
+- **坑**：字体缺 `°`（U+00B0）时温度符号显示空白 → 字符集必须补全界面用到的所有字符（含 `廿`）。
+
+### L26 温湿度接入（AHT25）
+- **新增** `tools/device_scripts/climate_daemon.lua`：I2C port 1（SDA=10/SCL=11，先扫 0x38，失败自动交换 SDA/SCL）；15 s 采样写 `static/climate.txt`。
+- **UI**：`flip_clock.c` 每秒读该文件刷新两个色块。
+- **Bug**：湿度解码错（`b2*65536` 应为 `b2*4096`），湿度算成 600%+ 被范围判断丢弃，表现为"读失败"。
+- **坑**：板载 I2C 总线占用 port 0（GPIO2/3），必须用 port 1。
+
+### L27 信息区排版（两轮）
+1. 用户反馈"下方字体要加大三倍" → `small_font` 6% → 8.5%（≈20 px），信息块高度 24 → 30/32，重排两行。
+2. 用户反馈"温湿度内容太挤 + `°` 不显示" → 温度块 66 → 86 px，湿度 64 → 66 px，农历 158 → 136 px；温度后缀 `25.0°C` → `25.0°`。
+
+### L28 WiFi 改用图标
+- `LV_SYMBOL_WIFI` 替换文本 `WIFI`（依赖 L25 的符号合并）。
+
+### L29 修正时钟行对齐
+- **现象**：分钟与秒之间没有冒号，整行偏右。
+- **根因**：总宽公式漏算冒号槽位。
+- **修复**：`HH : MM : SS` 两组冒号点；总宽 `6×42 + 4×间隙 + 2×冒号 = 296`，居中后左右边距各 12。
+
+### L30 flip2（大卡版）与 flip1 统一
+- **重构**：抽出 `flip_info_rows()` 共用信息区；两版仅卡片尺寸/秒卡位置不同（flip2：`52×76` + 秒卡 `30×44` 垂直居中）。
+- **教训**：多次 `patch` 脚本叠加导致 `flip_clock.c` 出现重复定义，最终**整文件重写**才干净 —— 后续大改优先重写而非连续 patch。
+
+### L31 移除人体感应显示，底部留空
+- 删除 `flip_pir_strip()` 及其 tick 更新、`pir_state.txt` 读取；删除 `pir_daemon.lua` 的开机自启动作（规则改名 `startup_climate_daemon`，只留气候守护）。
+- 底部 `y≈170..240` 约 70 px 空白保留给后续模块；主题表里 `pir_on_bg/pir_off_bg` 两色保留备用。
+
+---
+
+## 阶段 5 · 文档与提交
+
+### L32 文档
+- 新增 `HANDOVER.md`（接线、编译烧录、运行时文件、UI 架构、脚本、已知问题、复现步骤）。
+- `.agents/design.md` 追加指针。
+- 新增本文档 `DEVLOG.md`。
+
+### L33 提交
+- commit `e16250ca`：3 个新源文件 + 5 个修改文件 + 板级配置 + 文档 + `tools/device_scripts/`、`tools/ui_design/`。
+
+---
+
+## 附：BUG 排查速查表
+
+| 现象 | 优先怀疑 | 检查点 |
+|---|---|---|
+| 屏幕花屏/颜色反 | 面板 `invert_color` / `rgb_ele_order` | `board_devices.yaml` |
+| 黑场发灰 | 背光太亮（硬件漏光） | `lcd_brightness().default_percent` |
+| 画面冻结、UI 不回来 | Lua 显示会话未释放（被超时强杀） | `lua --jobs`、`display_service` 日志 |
+| 中文/符号显示为空 | 字体子集缺字形 | 重新生成字体，补字符集 |
+| 数字/农历错位 | 时钟行总宽、农历算法 | `flip_clock.c` 布局常量、`lunar_calc.c` |
+| 温湿度不变 / 显示 `--` | 守护未运行 / 解码越界 / I2C 接反 | `lua --jobs`、`/files/static/climate.txt`、串口 `[climate]` 日志 |
+| 主题切换无效 | `ui_button.txt` 缺失、GPIO 冲突、`hwmap` 被占用 | 文件内容、`hwmap`、重启日志 `flip clock theme: N` |
+| 编译 `CreateProcess` 失败 | `rules.ninja` 补丁丢失（reconfigure 后） | 重跑 `patch_rules_ninja.py` |
+| 链接 `undefined reference` | 新增源文件未 reconfigure | `idf.py reconfigure` |
+| 烧录后配置丢 / 字体回退 | 烧了 `storage.bin` 覆盖 DATA | 重新上传 §3 文件 |
+| GPIO 恒高/恒低、数据无响应 | 未共地 / 电源带载不足 / 引脚被占 | 万用表、`hwmap`、`lua --jobs` |

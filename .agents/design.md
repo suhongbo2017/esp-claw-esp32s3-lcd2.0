@@ -37,4 +37,5 @@ Hardware and build customizations for the ST7789 flip-clock terminal are documen
 long compile command lines, the 16 MB flash override in `components/gen_bmgr_codes/board_manager.defaults`,
 the flip-clock System UI (`components/common/system_ui/src/flip_clock.c`, `lunar_calc.c`,
 `theme_button.c`), and the DATA-partition runtime files (`static/ui_style.txt`, `static/ui_theme.txt`,
-`static/climate.txt`, `fonts/NotoSansSC-Regular-sub.ttf`).
+`static/climate.txt`, `fonts/NotoSansSC-Regular-sub.ttf`). Historical change timeline and bug
+root causes are tracked in [`DEVLOG.md`](../DEVLOG.md).
