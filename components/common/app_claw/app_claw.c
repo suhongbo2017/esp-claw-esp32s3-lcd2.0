@@ -593,6 +593,10 @@ esp_err_t app_claw_ui_start(void)
 {
 #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
     ESP_RETURN_ON_ERROR(system_ui_start(NULL), TAG, "start system UI failed");
+    esp_err_t button_err = system_ui_theme_button_start();
+    if (button_err != ESP_OK) {
+        ESP_LOGW(TAG, "theme button start failed: %s", esp_err_to_name(button_err));
+    }
 #if CONFIG_APP_CLAW_CAP_LUA
     const system_ui_callbacks_t callbacks = {
         .on_launcher_select = app_claw_app_select_cb,

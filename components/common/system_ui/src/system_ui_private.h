@@ -219,6 +219,7 @@ typedef struct {
     size_t launcher_page_count;
     lv_font_t *font;
     lv_font_t *clock_font;
+    lv_font_t *small_font;
     uint8_t *font_data;
     size_t font_data_size;
     uint32_t width;
@@ -247,6 +248,15 @@ static inline void system_ui_apply_font(lv_obj_t *obj)
     }
 }
 
+static inline void system_ui_apply_small_font(lv_obj_t *obj)
+{
+    if (obj && s_ui.small_font) {
+        lv_obj_set_style_text_font(obj, s_ui.small_font, 0);
+    } else {
+        system_ui_apply_font(obj);
+    }
+}
+
 static inline void system_ui_apply_clock_font(lv_obj_t *obj)
 {
     if (obj && s_ui.clock_font) {
@@ -259,6 +269,23 @@ static inline void system_ui_apply_clock_font(lv_obj_t *obj)
 esp_err_t system_ui_create_home_locked(void);
 void system_ui_home_update_locked(void);
 void system_ui_delete_home_locked(void);
+
+/* Flip-clock home layouts (style selected by CLAW_PATH_DATA/static/ui_style.txt). */
+int system_ui_flip_style_from_disk(void);
+esp_err_t system_ui_flip_create_locked(lv_obj_t *parent, int style);
+void system_ui_flip_delete_locked(void);
+void system_ui_flip_tick_locked(void);
+esp_err_t system_ui_flip_set_theme(int index);
+int system_ui_flip_get_theme(void);
+esp_err_t system_ui_flip_next_theme(void);
+
+/* Optional theme-switch button (enabled by CLAW_PATH_DATA/static/ui_button.txt). */
+esp_err_t system_ui_theme_button_start(void);
+
+/* Chinese lunar calendar helpers. */
+esp_err_t system_ui_lunar_from_solar(int year, int month, int day,
+                                     int *out_month, int *out_day, bool *out_leap);
+void system_ui_lunar_format(int year, int month, int day, char *out, size_t out_size);
 void system_ui_load_screen_locked(lv_obj_t *screen);
 
 esp_err_t system_ui_launcher_load_locked(void);

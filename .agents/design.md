@@ -29,3 +29,12 @@ Shared build-time FATFS defaults live in `application/edge_agent/fatfs_image/` w
 The writable DATA root is selected at boot: `/fatfs` for flash storage, or the board-manager SD card mount point when an SD card is available. Runtime code must resolve writable paths through `claw_paths` in C or the Lua `storage` module instead of hard-coding `/fatfs`.
 
 Edit source FATFS content or board overlays, not generated staged output.
+
+## Custom Display Terminal (this fork)
+
+Hardware and build customizations for the ST7789 flip-clock terminal are documented in
+[`HANDOVER.md`](../HANDOVER.md): board wiring, the Windows `rules.ninja` patch required for
+long compile command lines, the 16 MB flash override in `components/gen_bmgr_codes/board_manager.defaults`,
+the flip-clock System UI (`components/common/system_ui/src/flip_clock.c`, `lunar_calc.c`,
+`theme_button.c`), and the DATA-partition runtime files (`static/ui_style.txt`, `static/ui_theme.txt`,
+`static/climate.txt`, `fonts/NotoSansSC-Regular-sub.ttf`).

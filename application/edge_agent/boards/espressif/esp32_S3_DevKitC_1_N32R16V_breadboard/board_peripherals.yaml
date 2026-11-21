@@ -71,7 +71,7 @@ peripherals:
         sclk_io_num: 4                    # SPI Clock signal
         max_transfer_sz: 6400             # Maximum transfer size in bytes : width * 2 * 10
 
-  # LCD BACKLIGHT CONTROL
+  # LCD BACKLIGHT CONTROL (BL on GPIO16, active-high)
   - name: ledc_backlight
     type: ledc
     role: none
@@ -80,4 +80,3 @@ peripherals:
       freq_hz: 5000
       duty: 0
       duty_resolution: LEDC_TIMER_10_BIT
-      output_invert: true

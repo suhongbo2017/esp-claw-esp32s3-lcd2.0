@@ -14,6 +14,8 @@
 #define SYSTEM_UI_HOME_CLOCK_CENTER_PCT 45
 #define SYSTEM_UI_HOME_DATE_Y_PCT 56
 
+static int s_home_flip_style;
+
 typedef struct {
     int32_t pad;
     int32_t header_y;
@@ -23,6 +25,8 @@ typedef struct {
     int32_t clock_h;
     int32_t date_y;
 } system_ui_home_layout_t;
+
+static esp_err_t system_ui_home_create_classic_clock_locked(system_ui_home_layout_t layout);
 
 static system_ui_home_layout_t system_ui_home_layout(void)
 {
@@ -138,6 +142,17 @@ static esp_err_t system_ui_create_home_tile_locked(void)
 
     ESP_RETURN_ON_ERROR(system_ui_home_create_status_bar_locked(&layout), SYSTEM_UI_TAG, "create status bar failed");
 
+    /* Optional flip-clock layout; falls back to the classic clock page. */
+    s_home_flip_style = system_ui_flip_style_from_disk();
+    if (s_home_flip_style != 0) {
+        return system_ui_flip_create_locked(s_ui.home_tile, s_home_flip_style);
+    }
+    return system_ui_home_create_classic_clock_locked(layout);
+}
+
+static esp_err_t system_ui_home_create_classic_clock_locked(system_ui_home_layout_t layout)
+{
+
     s_ui.time_label = lv_label_create(s_ui.home_tile);
     ESP_RETURN_ON_FALSE(s_ui.time_label != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create time failed");
     lv_obj_set_size(s_ui.time_label, layout.clock_w, layout.clock_h);
@@ -236,6 +251,8 @@ esp_err_t system_ui_reload_home(void)
 
 void system_ui_delete_home_locked(void)
 {
+    system_ui_flip_delete_locked();
+    s_home_flip_style = 0;
     if (s_ui.home_clock_timer) {
         lv_timer_delete(s_ui.home_clock_timer);
         s_ui.home_clock_timer = NULL;

@@ -1,0 +1,329 @@
+# ESP-Claw 显示终端定制：开发与交接文档
+
+本文档记录本仓库在 **esp-claw + ESP32-S3 (N16R8)** 上完成的一整套定制：
+翻页钟 System UI、农历、AHT25 温湿度、多主题与按钮切换，以及在 Windows 上的完整编译烧录流程。
+
+> 上游仓库：<https://github.com/espressif/esp-claw>
+> 本机固件基线：`master` @ `50072775`
+
+---
+
+## 1. 硬件接线
+
+开发板：ESP32-S3-DevKitC-1（实际芯片 **N16R8**：16 MB Flash + 8 MB Octal PSRAM，串口 `COM25`）
+
+| 外设 | 型号 | 接线 | 状态 |
+|---|---|---|---|
+| LCD | ST7789 SPI 320×240 | SCL=GPIO4, SDA(MOSI)=GPIO5, RESET=GPIO6, DC/A0=GPIO7, CS=GPIO15 | ✅ 正常 |
+| 背光 | LED 背光 | BL → GPIO16（PWM 可调光，开机 70%） | ✅ 正常 |
+| 温湿度 | AHT25（I2C, 0x38） | SDA=GPIO10, SCL=GPIO11（I2C port 1） | ✅ 正常 |
+| 人体感应 | HC-SR501 PIR | OUT=GPIO8（曾接入，UI 已移除，见 §7） | ⏸ 暂停使用 |
+| RGB 灯带 | WS2812 ×9 | DIN=GPIO9（3×3 排列） | ❌ 灯珠被过压烧毁，待更换 |
+| 板载 RGB | WS2812 | GPIO48（DevKitC-1 板载） | ✅ 可用 |
+| 主题按钮 | 轻触按键 | GPIO ↔ 按键 ↔ GND（内部上拉，按下低电平） | ⏳ 待接线，代码已就绪 |
+
+**供电注意（本项目踩过的坑）**
+
+1. 外接设备与 ESP32 **必须共地**（GND ↔ GND），否则数据线电平无参考。
+2. 3.7 V 电池 + 升压模块给 WS2812 供电会因带载不足崩溃（9 颗全白约 540 mA），PIR 也会被纹波干扰产生周期性假触发 → 换充电宝/充电头输出，或在传感器 VCC-GND 并 100 µF 电容。
+3. **接任何外设前先用万用表实测电压与极性**。WS2812 灯带即因未知电压电源整条损坏。
+4. 若必须用 PWM 背光：确认 BL 为高电平点亮，配置里不要开 `output_invert`。
+
+---
+
+## 2. 编译与烧录（Windows + ESP-IDF v6.0.2）
+
+环境：`C:\esp-idf-6.0.2`，Python env `idf6.0_py3.11_env`。
+
+### 2.1 首次准备
+
+```bat
+:: 1) 板级配置生成所需的辅助包（只需一次）
+pip install esp-bmgr-assist
+
+:: 2) 生成板级代码
+call C:\esp-idf-6.0.2\export.bat
+cd /d D:\PI\esp-claw\application\edge_agent
+idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1_N32R16V_breadboard
+```
+
+> 从 git-bash 调用时 export.bat 会拒绝执行，需先清掉 MSYS 变量：
+> `cmd //c "set MSYSTEM=&& cd /d C:\esp-idf-6.0.2 && call export.bat && idf.py build"`
+> 另外控制台的 GBK 编码会让 `idf.py bmgr` 崩溃，需 `set PYTHONIOENCODING=utf-8`。
+
+### 2.2 关键改动：Flash 容量 16 MB
+
+板模板默认 32 MB，必须在 `application/edge_agent/components/gen_bmgr_codes/board_manager.defaults` 中覆盖
+（**每次重跑 `idf.py bmgr` 都会重新生成，之后必须再次追加**）：
+
+```
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16MB.csv"
+```
+
+`tools/cmake/flash_partition_defaults.cmake` 只读取该文件里**第一条** FLASHSIZE 行，所以原有的 `CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y` 必须删除。
+
+16 MB 分区表（双 OTA）：`ota_0 5M` / `ota_1 5M` / `system 2600K` / `storage 3M`，固件约 3.7 MB，剩 28%。
+
+### 2.3 关键改动：Windows 命令行过长
+
+本工程单条编译命令（数百个 `-I`）超过 Windows 32767 字符上限，ccache 包装后必然失败：
+`ninja: fatal: CreateProcess: The parameter is incorrect.`
+
+`ninja` 不会自动使用响应文件，因此每次 `idf.py reconfigure` 之后都要修补 `build/CMakeFiles/rules.ninja`：
+
+1. 删除 `ccache ` 前缀（`command = ccache ${LAUNCHER}` → `command = ${LAUNCHER}`）
+2. 把超长的 `$DEFINES $INCLUDES $FLAGS` 移入响应文件：
+
+```python
+# 见下方脚本；对所有含 $DEFINES $INCLUDES $FLAGS 的 command 行
+ln = ln.replace("$DEFINES $INCLUDES $FLAGS", "@$out.rsp")
+out += [ln, "  rspfile = $out.rsp", "  rspfile_content = $DEFINES $INCLUDES $FLAGS"]
+```
+
+3. `touch build/CMakeFiles/rules.ninja build/build.ninja` 后直接 `ninja`（**不要**再跑 `idf.py build`，否则重新配置会覆盖补丁）
+
+完整流程：
+
+```bat
+:: 配置（只在改了 CMakeLists / 新增源文件 / 改 sdkconfig 时需要）
+idf.py reconfigure
+:: 打补丁（脚本见 tools/device_scripts/README 或本文附录）
+python tools\device_scripts\patch_rules_ninja.py
+cd build && ninja
+```
+
+### 2.4 烧录
+
+```bat
+cd application\edge_agent\build
+python C:\esp-idf-6.0.2\components\esptool_py\esptool\esptool.py -p COM25 -b 921600 ^
+  --before default_reset --after hard-reset --chip esp32s3 write_flash ^
+  --flash_mode dio --flash_freq 80m --flash_size 16MB ^
+  0x0 bootloader/bootloader.bin 0x9000 partition_table/partition-table.bin ^
+  0x10000 ota_data_initial.bin 0x20000 edge_agent.bin ^
+  0xa20000 system.bin 0xcaa000 storage.bin
+```
+
+- 只改应用层时可只烧 `0x20000 edge_agent.bin`，速度快很多
+- **烧 `storage.bin` 会清空 DATA 分区**（`/fatfs`），之后必须重新上传 §3 的运行时文件与字体
+- 硬复位（不重新烧录）：`esptool.py --chip esp32s3 -p COM25 run`
+
+---
+
+## 3. 设备运行时文件（DATA 分区 `/fatfs`）
+
+| 路径 | 作用 | 写入方 |
+|---|---|---|
+| `static/ui_style.txt` | 主界面布局：`flip1`（单行六卡）/ `flip2`（大时分卡）/ 其它值 = 经典大时钟 | 手动 / HTTP 上传 |
+| `static/ui_theme.txt` | 主题序号 `0..4` | 手写或按钮切换 |
+| `static/ui_button.txt` | 主题按钮 GPIO 号（如 `9`）；文件不存在 = 禁用按钮 | 手动 |
+| `static/climate.txt` | `25.3,38.4`（温度, 湿度）由温湿度守护写入 | `climate_daemon.lua` |
+| `static/pir_state.txt` | `0`/`1` 人体感应状态（UI 当前不再显示） | `pir_daemon.lua` |
+| `fonts/NotoSansSC-Regular-sub.ttf` | **粗体 UI 字体**（DATA 优先于 /system 同名文件） | 手动上传 |
+| `router_rules/router_rules.json` | 路由规则，含开机自启脚本规则 | 手动 / `router --reload` |
+
+HTTP 管理（设备在 STA 网络时）：
+
+```bash
+curl http://<IP>/api/files?path=/static            # 列目录
+curl -X POST --data-binary @file "http://<IP>/api/files/upload?path=/static/file.txt"
+curl -X POST -H "Content-Type: application/json" -d '{"path":"/fonts"}' http://<IP>/api/files/mkdir
+```
+
+串口 CLI（115200，8N1）：
+
+```
+lua --run --path /fatfs/static/climate_daemon.lua     # 前台运行（60s 超时上限）
+lua --run-async --path /fatfs/static/pir_daemon.lua   # 后台常驻（timeout_ms=0）
+lua --jobs                                            # 列出 Lua 后台任务
+router --reload                                       # 重载路由规则
+wifi --status                                         # 查看 IP / 连接状态
+```
+
+---
+
+## 4. System UI 翻页钟架构
+
+### 4.1 代码位置
+
+| 文件 | 职责 |
+|---|---|
+| `components/common/system_ui/src/flip_clock.c` | 翻页钟布局、主题表、翻页动画、信息区刷新（新增，~600 行） |
+| `components/common/system_ui/src/lunar_calc.c` | 公历→农历换算（1900–2100 数据表）+ 中文格式化（新增） |
+| `components/common/system_ui/src/theme_button.c` | 主题切换按钮轮询任务（新增） |
+| `components/common/system_ui/src/home_screen.c` | 主页创建；按 `ui_style.txt` 分流到翻页钟或经典时钟（修改） |
+| `components/common/system_ui/src/font_assets.c` | 新增 20 px 小字号字体实例 `s_ui.small_font`（修改） |
+| `components/common/system_ui/include/system_ui.h` | 对外新增 `system_ui_theme_button_start()` / `system_ui_flip_next_theme()`（修改） |
+| `components/common/app_claw/app_claw.c` | UI 启动后拉起主题按钮任务（修改） |
+
+### 4.2 布局（320×240）
+
+```
+flip1（单行六卡）
+  y  14.. 96   6 张卡片 42×80：HH : MM : SS（两组冒号点，水平居中）
+  y 100..130   [ 年份 86 ][ 日期 80 ][ 星期 78 ][ WiFi图标 38 ]
+  y 134..164   [ 农历 136 ][ 温度 86 ][ 湿度 66 ]
+  y 170..240   预留空白区（后续接入模块）
+
+flip2（大时分 + 小秒）
+  HH:MM 卡片 50×76，秒卡 30×44 垂直居中，信息区相同
+```
+
+### 4.3 翻页动画
+
+每张卡片由「卡身 + 上半翻盖」组成：
+
+1. 卡身 label 立刻更新为新数字
+2. 翻盖显示**旧**数字的上半字形（label 高度=整卡高，被翻盖裁掉下半），高度从 `h/2` 用 `lv_anim` + `ease_in` 在 220 ms 内收缩到 0
+3. 数字未变化则不触发动画
+
+### 4.4 主题系统
+
+`flip_clock.c` 内 `s_themes[]` 共 5 套：
+
+| # | 名称 | 时钟卡 | 秒卡 |
+|---|---|---|---|
+| 0 | 琥珀（默认） | 黄 `#f7b32b` | 白 `#f2f2f0` |
+| 1 | 冷霓虹 | 青绿 `#00d1b2` | 白 |
+| 2 | 落日 | 橙 `#ff8c42` | 米白 |
+| 3 | 单色红 | 红 `#ef4444` | 白 |
+| 4 | 夜绿 | 深绿 `#0f7d4a` | 浅绿 |
+
+设计规则（按需求确定）：
+- 画布固定**纯黑**
+- 每一组内容（年/月/日/星期/农历/温度/湿度/WiFi）都有**独立彩色背景块**
+- 文字颜色**自动**按背景亮度取黑或白：`luma = 0.299R+0.587G+0.114B ≥ 140 → 黑字`（`flip_ink_for()`）
+
+新增主题时只需在 `s_themes[]` 追加一项并增大 `FLIP_THEME_COUNT`。
+
+### 4.5 按钮切换
+
+- 在 `/fatfs/static/ui_button.txt` 写入 GPIO 编号（如 `9`）后重启生效
+- 接线：GPIO ↔ 按键 ↔ GND，内部上拉，20 ms 轮询 + 3 次采样去抖
+- 按下 → `system_ui_flip_next_theme()`：写 `ui_theme.txt` → `system_ui_reload_home()` 立即重绘（无需重启）
+
+### 4.6 农历
+
+- 数据表 `s_lunar_info[]`（1900–2100，来自 solarlunar 的 lunarInfo 编码）
+- 编码：bit0-3 闰月，bit16 闰月大/小，bit15-4 各月大小
+- 基准点：公历 1900-01-31 = 农历 1900-01-01；偏移量用**公历**天数累计
+- 闰月处理使用 `leap_used` 标志，避免闰月槽位被重复消费
+- 已用 2024/2025/2026 春节、2026-11-20（十月十二）、2025-10-06（八月十五）、2025 闰六月 验证
+
+### 4.7 字体
+
+- UI 字体路径 `fonts/NotoSansSC-Regular-sub.ttf`，解析时 **DATA 优先于 /system**
+- 当前 DATA 里放的是 **Noto Sans SC Bold (700) 子集 + 60 个 LVGL 符号**（约 1.07 MB）
+- 生成方式（需要 `pip install fonttools brotli`）：
+
+```bash
+python tools/font_subset/subset_font.py \
+  --font <NotoSansSC-Bold.ttf> \
+  --text <字符集.txt> \
+  --symbol-font application/edge_agent/managed_components/lvgl__lvgl/scripts/built_in_font/FontAwesome5-Solid+Brands+Regular.woff \
+  --symbol-text tools/font_subset/lvgl_symbols.txt \
+  --output NotoSansSC-Bold-sym.ttf --drop-missing --verbose
+```
+
+- **字符集必须包含界面用到的所有字符**，例如 `°`、`廿`、`农历`、`星期`…，否则该字符会渲染成空白（本项目曾因缺 `°` 导致温度不显示）
+- 字号实例：`font`（24 px 正文）、`clock_font`（短边 22%，翻页数字）、`small_font`（短边 8.5%，信息区 ≈20 px）
+
+---
+
+## 5. 设备端 Lua 脚本（`tools/device_scripts/`）
+
+| 脚本 | 作用 | 部署路径 |
+|---|---|---|
+| `climate_daemon.lua` | AHT25 每 15 s 采样 → 写 `static/climate.txt`；I2C port 1，自动尝试 SDA/SCL 两种接线；连续失败 5 次自动重连总线 | `/fatfs/static/climate_daemon.lua` |
+| `pir_daemon.lua` | PIR 常驻守护：1.5 s 去抖、板载 RGB 灯指示、写 `pir_state.txt`、有人亮状态页无人还屏（当前开机不再自启） | `/fatfs/static/pir_daemon.lua` |
+| `pir_scope.lua` | 逻辑分析仪式滚动波形，用于观察 PIR 原始电平与假触发（调试工具） | `/fatfs/static/pir_scope.lua` |
+| `router_rules.json` | 路由规则快照（含开机自启 `climate_daemon.lua`） | `/fatfs/router_rules/router_rules.json` |
+| `serial_cmd.py` / `readserial.py` 等 | 主机侧串口辅助：发 CLI 命令、抓日志 | 主机 |
+
+AHT25 数据解码（易错点）：
+
+```lua
+-- raw 7 字节：status + 6 数据
+hum_raw  = b[2] * 4096 + b[3] * 16 + (b[4] // 16)   -- 20 bit
+temp_raw = (b[4] % 16) * 65536 + b[5] * 256 + b[6]
+humidity = hum_raw * 100 / 1048576
+temp     = temp_raw * 200 / 1048576 - 50
+```
+
+> 曾因把湿度高位乘成 65536 导致数值恒为 600%+ 被判超范围而读失败。
+
+开机自启规则（`router_rules.json`）：
+
+```json
+{
+  "id": "startup_climate_daemon",
+  "enabled": true,
+  "match": { "source_cap": "app_claw", "event_type": "startup",
+             "event_key": "boot_completed", "content_type": "trigger" },
+  "actions": [ { "type": "run_script",
+                 "input": { "path": "/fatfs/static/climate_daemon.lua", "async": true } } ]
+}
+```
+
+`"async": true` 是关键：常驻脚本必须异步，否则阻塞路由动作。
+
+---
+
+## 6. 设计稿工具（`tools/ui_design/`）
+
+用 Python + PIL 在 320×240 上 1:1 渲染配色/布局效果图，改配色前先出图确认，避免反复烧录：
+
+- `ui_mockup.py`：早期三套布局方案（霓虹 / 渐变 / 卡片）
+- `ui_mockup_flip.py`：翻页钟 D/E 两版布局
+- `ui_palettes.py`：配色矩阵（G/H/I/J 四套）
+- `ui_mockups/*.png`：输出图（放大 2 倍）
+
+---
+
+## 7. 已知问题与后续计划
+
+| 项 | 状态 / 说明 |
+|---|---|
+| WS2812 9 颗灯带 | 被未知电压电源击穿，LED1 死、LED2 数据接收半残，待更换新灯珠后重做 3×3 彩虹流光 |
+| PIR 假触发 | 5 V 由升压模块供电时存在纹波噪声（示波器可见周期脉冲）；软件 1.5 s 去抖已缓解，根治需换干净 5 V 或加 100 µF 电容。UI 已移除感应显示 |
+| 音频 | 未接 I2S 器件，开机日志的 `audio_dac/audio_adc` 报错可忽略 |
+| 底部空白区 | y≈170–240 预留，可接：通知滚动条、天气、3×3 LED 状态映射、系统负载等 |
+| 主题按钮 | 代码就绪，待接按键并写入 `ui_button.txt` |
+| 农历节气/节日 | 仅实现年月日，节气与节日未做 |
+
+---
+
+## 8. 复现步骤（从零到当前状态）
+
+1. clone 仓库，安装 ESP-IDF v6.0.2
+2. `pip install esp-bmgr-assist fonttools brotli`
+3. `idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1_N32R16V_breadboard`
+4. 在 `board_manager.defaults` 追加 16 MB flash + `partitions_16MB.csv`
+5. `idf.py reconfigure` → 打 `rules.ninja` 补丁 → `cd build && ninja`
+6. 烧录（§2.4）
+7. 上传 §3 的运行时文件与粗体字体，`router --reload`
+8. 重启，确认日志出现：
+   - `system_ui: flip clock style from disk: 1`
+   - `system_ui: flip clock theme: 0`
+   - `climate: found AHT at 0x38 on sda=10 scl=11`
+   - `climate: 25.x C  xx.x %`
+
+---
+
+## 9. 附录：`rules.ninja` 补丁脚本
+
+```python
+# tools/device_scripts/patch_rules_ninja.py
+p = r"D:\PI\esp-claw\application\edge_agent\build\CMakeFiles\rules.ninja"
+s = open(p, encoding="utf-8").read()
+s = s.replace("command = ccache ${LAUNCHER}", "command = ${LAUNCHER}")
+out = []
+for ln in s.split("\n"):
+    if "$DEFINES $INCLUDES $FLAGS" in ln and "command = " in ln:
+        ln = ln.replace("$DEFINES $INCLUDES $FLAGS", "@$out.rsp")
+        out += [ln, "  rspfile = $out.rsp", "  rspfile_content = $DEFINES $INCLUDES $FLAGS"]
+    else:
+        out.append(ln)
+open(p, "w", encoding="utf-8", newline="\n").write("\n".join(out))
+```

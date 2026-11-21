@@ -63,7 +63,7 @@ devices:
       mirror_x: false
       mirror_y: true
       swap_xy: true
-      invert_color: true
+      invert_color: false
       x_max: 320
       y_max: 240
       # esp_lcd_panel_io_spi_config_t fields
@@ -79,3 +79,11 @@ devices:
         vendor_config: NULL
     peripherals:
       - name: spi_display
+
+  - name: lcd_brightness
+    type: ledc_ctrl
+    version: default
+    config:
+      default_percent: 70
+    peripherals:
+      - name: ledc_backlight
