@@ -30,6 +30,9 @@ void system_ui_click_feedback(void);
 
 /* Optional theme-switch button; enabled when CLAW_PATH_DATA/static/ui_button.txt holds a GPIO number. */
 esp_err_t system_ui_theme_button_start(void);
+
+/* Background memory watchdog: logs internal/PSRAM pool levels every 60 s. */
+esp_err_t system_ui_mem_monitor_start(void);
 /* Cycle the home-screen theme (writes ui_theme.txt and reloads the home screen). */
 esp_err_t system_ui_flip_next_theme(void);
 

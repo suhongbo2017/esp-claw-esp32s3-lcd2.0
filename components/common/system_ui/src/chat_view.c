@@ -28,8 +28,11 @@
 #define CHAT_COLOR_INK 0x101014
 #define CHAT_COLOR_MUTED 0x74747c
 #define CHAT_COLOR_LINE 0xd8d8dc
-#define CHAT_COLOR_USER_BG 0xf1f1f3
-#define CHAT_COLOR_AGENT_BG 0xffffff
+/* WeChat-style green bubbles: own messages solid green, answers pale green. */
+#define CHAT_COLOR_USER_BG 0x95ec69
+#define CHAT_COLOR_USER_EDGE 0x95ec69
+#define CHAT_COLOR_AGENT_BG 0xf2fbf0
+#define CHAT_COLOR_AGENT_EDGE 0x9bda9b
 #define CHAT_COLOR_PENDING 0x2f6fd0
 
 #define CHAT_HEADER_H 28
@@ -252,8 +255,10 @@ static void chat_add_bubble_locked(const char *role, const char *text, bool from
     lv_obj_set_style_bg_opa(bubble, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(bubble, 8, 0);
     lv_obj_set_style_pad_all(bubble, 7, 0);
-    lv_obj_set_style_border_width(bubble, from_user ? 0 : 1, 0);
-    lv_obj_set_style_border_color(bubble, system_ui_color(CHAT_COLOR_INK), 0);
+    lv_obj_set_style_border_width(bubble, 1, 0);
+    lv_obj_set_style_border_color(bubble,
+                                  system_ui_color(from_user ? CHAT_COLOR_USER_EDGE
+                                                            : CHAT_COLOR_AGENT_EDGE), 0);
     lv_obj_clear_flag(bubble, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t *body = lv_label_create(bubble);

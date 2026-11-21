@@ -1,8 +1,11 @@
 # Name,    Type, SubType, Offset,   Size
+# 16 MB layout for the desk terminal (no OTA rollback: ota_1 removed).
+#   ota_0 keeps the "ota_0" subtype so the bootloader/otadata flow is unchanged,
+#   but with a single app slot remote OTA is intentionally not supported.
+#   Recovered 4 MB go to the writable DATA volume.
 nvs,       data, nvs,     0xA000,   0x6000
 otadata,   data, ota,     0x10000,  0x2000
 phy_init,  data, phy,     0x12000,  0x1000
-ota_0,     app,  ota_0,         ,   5M
-ota_1,     app,  ota_1,         ,   5M
+ota_0,     app,  ota_0,         ,   6M
 system,    data, fat,           ,   2600K
-storage,   data, fat,           ,   3M
+storage,   data, fat,           ,   7500K

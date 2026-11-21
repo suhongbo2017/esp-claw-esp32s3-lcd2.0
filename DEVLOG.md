@@ -261,7 +261,60 @@
 
 ---
 
-## 阶段 6 · 文档与提交
+## 阶段 6 · 内存优化与稳定性（Flash/PSRAM 相关）
+
+### L39 字库扩容踩坑：3 MB 的 storage 被写爆
+- **动机**：LLM 回答里出现生僻字显示空白 → 把字体子集从 3663 字扩到 GB2312 全字集（6763 字，1.80 MB）。
+- **现象**：上传后重启，`/api/files?path=/static` 返回的目录项全是乱码，`ui_style.txt` 读不到 → UI 回落到原版 System UI。
+- **根因**：storage 分区只有 3 MB，1.8 MB 字体 + 既有文件触顶，FAT 目录区被写坏。
+- **处理**：重烧 `storage.bin` 格式化，字体改用 **GB2312 一级字库（3755 字，1.15 MB）**，留出余量。
+- **教训**：storage 小分区放大文件后必须回读校验；根本解法是扩容分区（见 L42）。
+
+### L40 BUG：HTTP 文件接口全部挂死
+- **现象**：`/api/files`、`/files/*` 请求 10 s 超时无响应；`/api/status` 正常；串口 `ls` 读同一分区正常。
+- **排查**：handler 已注册、FAT 正常、httpd 任务存活 → 怀疑任务栈位置。
+- **根因**：`http_server_core.c` 里 `config.task_caps` 会根据 PSRAM 可用性把 **httpd 任务栈放到 PSRAM**；
+  FAT 访问触发 Flash 操作 → Cache 关闭 → PSRAM 栈不可访问 → 任务卡死，连接被重置。
+- **修复**：强制 `config.task_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT`（8 KB 内部 RAM 开销）。
+- **验证**：`/api/files` 响应时间 0.13 s。
+
+### L41 BUG：设备每 15 秒重启一次
+- **现象**：用户反馈"时钟页面一直在重启"。
+- **日志**：`assert failed: spi_flash_disable_interrupts_caches_and_other_cpu (esp_task_stack_is_sane_cache_disabled())` → `rst:0xc (RTC_SW_CPU_RST)`。
+- **根因**：与 L40 同类 —— `CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y` 让任务栈可落 PSRAM；
+  温湿度守护每 15 s 写 `climate.txt` → Flash 操作 → 断言失败。
+- **修复（全局根治）**：`sdkconfig.defaults` 加 `# CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM is not set`，
+  所有任务栈固定内部 RAM。
+- **验证**：uptime 连续增长（117.9 s → 164.8 s 无中断），温湿度持续更新。
+
+### L42 分区扩容（两轮）
+- **第 1 轮**：`ota_0 5M / ota_1 4M / system 2600K / storage 4.95M` → storage +2 MB。
+  - 坑：`gen_esp32part.py` 把 0x9000 的表偏移也算进总量，16.1 MB 报 `does not fit`，需留 ~90 KB。
+- **第 2 轮（最终）**：按用户要求**回收 ota_1**（本地 USB 烧录用不上 OTA 回滚）：
+  `ota_0 6M / system 2600K / storage 7500K`。
+  - 代码余量 398 KB → **2.5 MB**
+  - 数据余量 3.5 MB → **5.9 MB**
+  - 代价：`esp_ota_*` 不可用（当前无代码依赖）
+
+### L43 关闭 PSRAM XIP，释放 2.4 MB 堆
+- **改动**：`sdkconfig.defaults` 加 `# CONFIG_SPIRAM_XIP_FROM_PSRAM is not set`。
+- **效果**：PSRAM 可见总量 4.59 MB → **7.97 MB**，可用堆 4.6 MB → **7.0 MB**。
+- **代价**：代码从 Flash 执行，性能略降（UI 无感知）。
+
+### L44 内存监控模块
+- **新增** `components/common/system_ui/src/mem_monitor.c`：每 60 s 打印
+  `mem: internal free=.. largest=.. min=.. psram=.. total=..`，内部 RAM <50 KB 或最大连续块 <40 KB 时降级为告警。
+- **实测**：禁用 PSRAM 任务栈后内部 RAM 剩 89 KB，但**最大连续块只有 31 KB**（碎片化），
+  低于 40 KB 阈值 → 持续告警。经实测 LLM HTTPS 请求仍正常（mbedTLS 收发缓冲走 PSRAM）。
+
+### L45 容量规划结论
+- 内部 RAM 是唯一硬约束：≈可再加 15–20 个轻量功能，或 2–3 个中型外设功能，或 1 个音频功能。
+- 语音唤醒（AFE 需 150–300 KB 内部 RAM）不可行。
+- Flash 代码 2.5 MB 余量已不再是瓶颈。
+
+---
+
+## 阶段 7 · 文档与提交
 
 ### L32 文档
 - 新增 `HANDOVER.md`（接线、编译烧录、运行时文件、UI 架构、脚本、已知问题、复现步骤）。
@@ -292,3 +345,8 @@
 | 对话视图显示思考过程 | 过滤条件漏了 `stage`/`agent_stage` | `app_claw_event_is_user_text()` |
 | 长回答显示不全 | 气泡列表滚动未触发 / 视口高度算错 | 日志 `chat: reply N bytes`、`lv_obj_update_layout` |
 | 按键行为不符预期 | 对话可见时按键语义变为"翻页" | `system_ui_chat_is_visible()` |
+| 设备周期性重启 | 任务栈在 PSRAM + 写 Flash | 日志 `esp_task_stack_is_sane_cache_disabled`；检查 `FREERTOS_TASK_CREATE_ALLOW_EXT_MEM` |
+| `/api/files` 挂死、上传失败 | httpd 任务栈在 PSRAM | `http_server_core.c` 的 `task_caps` 必须为 INTERNAL |
+| 重启后 UI 回落到原版时钟 | `ui_style.txt` 读不到（FAT 损坏/分区满） | `ls static`、`/api/files?path=/static` |
+| 分区表编译报 `does not fit` | 分区总和 + 表偏移 > 16 MB | 各分区和 + 0xA000 ≤ 16 MB，留 ~90 KB 余量 |
+| 内存告警 `LOW` 但不影响功能 | 最大连续块 < 40 KB（碎片） | `mem:` 日志；TLS 仍可用，加 DMA 功能前需先腾内部 RAM |

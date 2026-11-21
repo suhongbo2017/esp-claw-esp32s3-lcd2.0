@@ -64,7 +64,18 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16MB.csv"
 
 `tools/cmake/flash_partition_defaults.cmake` 只读取该文件里**第一条** FLASHSIZE 行，所以原有的 `CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y` 必须删除。
 
-16 MB 分区表（双 OTA）：`ota_0 5M` / `ota_1 5M` / `system 2600K` / `storage 3M`，固件约 3.7 MB，剩 28%。
+**16 MB 分区表（`partitions_16MB.csv`，已回收 OTA 备份槽）：**
+
+| 分区 | 大小 | 说明 |
+|---|---|---|
+| ota_0（应用） | **6 M** | 固件约 3.79 MB，剩余 ~2.5 MB 代码空间 |
+| system（只读） | 2600 K | skills / apps / 系统字体，已用 2.33 MB |
+| storage（可写） | **7500 K** | 运行时数据，已用约 1.3 MB |
+| ~~ota_1~~ | —— | **已移除**：单 app 槽，`esp_ota_*` 不可用（本地 USB 烧录，无需 A/B 回滚）|
+
+> 调整分区表时注意：`gen_esp32part.py` 会把 0x9000 的分区表偏移计入总量，
+> 所以各分区之和 + 0xA000 必须 ≤ 16 MB，且实际可用上限约比 16 MB 少 90 KB。
+> 报错信息形如 `Partitions tables occupies 16.1MB ... does not fit`。
 
 ### 2.3 关键改动：Windows 命令行过长
 
@@ -94,7 +105,27 @@ python tools\device_scripts\patch_rules_ninja.py
 cd build && ninja
 ```
 
-### 2.4 烧录
+### 2.4 关键改动：内存与任务栈配置
+
+在 `application/edge_agent/sdkconfig.defaults` 末尾追加了三条（重新生成 sdkconfig 后依然生效）：
+
+```
+# 不把代码/常量映射到 PSRAM：PSRAM 变成纯堆池，可用堆从 4.6 MB 提升到 7.0 MB
+# CONFIG_SPIRAM_XIP_FROM_PSRAM is not set
+
+# 任务栈只允许放在内部 RAM：任何写 Flash 的任务若栈在 PSRAM，
+# Flash 操作期间会触发 assert(esp_task_stack_is_sane_cache_disabled) 并重启
+# CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM is not set
+```
+
+**为什么必须禁用 PSRAM 任务栈**：Flash 写/擦除期间 Cache 关闭，PSRAM 不可访问。
+凡是会读写 FATFS/NVS 的任务（httpd、Lua 守护、配置保存）一旦使用 PSRAM 栈就会：
+- HTTP 文件接口**请求挂死**（连接超时被重置）
+- 或直接 `assert failed: spi_flash_disable_interrupts_caches_and_other_cpu` → **重启**
+
+此外 `http_server_core.c` 中 httpd 任务的 `config.task_caps` 已强制为 `MALLOC_CAP_INTERNAL`（双保险）。
+
+### 2.5 烧录
 
 ```bat
 cd application\edge_agent\build
@@ -325,7 +356,53 @@ temp     = temp_raw * 200 / 1048576 - 50
 
 ---
 
-## 7. 已知问题与后续计划
+## 7. 内存账本与容量规划
+
+### 7.1 实测水位（`cap call get_system_info {}` 或串口日志 `mem:`）
+
+| 池子 | 总量 | 已用 | 剩余 | 最大连续块 |
+|---|---|---|---|---|
+| 内部 SRAM | 346 KB | ≈255 KB | **89 KB** | **31 KB**（碎片化，比总量更关键）|
+| PSRAM | 7.97 MB | ≈1.95 MB | **6.1 MB** | 6.0 MB |
+| Flash 代码（ota_0） | 6 MB | 3.79 MB | **2.5 MB** | —— |
+| Flash 数据（storage） | 7.24 MB | 1.30 MB | **5.9 MB** | —— |
+
+**内部 RAM 主要占用方**：任务栈（全部置内部后 90–120 KB）、WiFi/LWIP 缓冲 35–45 KB、
+LCD DMA 暂存 32 KB、DMA 保留池 32 KB、系统静态 20–30 KB、堆碎片 ≈58 KB。
+
+**PSRAM 主要占用方**：UI 粗体字体 1.15 MB（`font_assets.c` 显式 PSRAM）、LVGL 堆、
+Lua VM、USB UVC 预分配、事件队列。
+
+### 7.2 内存监控
+
+`components/common/system_ui/src/mem_monitor.c`：每 60 s 打印一行
+
+```
+mem: internal free=178775 largest=106496 min=178775 psram=7004936 total=7151680
+```
+
+- `internal free` 内部 RAM 剩余；`largest` 最大连续块（TLS 握手需 ≥40 KB）；
+- `min` 历史最低水位（判断是否出现过尖峰）；
+- 低于 `internal < 50 KB` 或 `largest < 40 KB` 时自动降级为 `W` 级告警。
+
+### 7.3 还能加多少功能
+
+| 功能类型 | 内部 RAM | Flash 代码 | 结论 |
+|---|---|---|---|
+| UI 页面 / 主题 / 动画 | 1–3 KB | 5–20 KB | ✅ 10 个以上 |
+| Lua 守护脚本 | 8–12 KB | 0 | ✅ 4–5 个 |
+| 新传感器（I2C/GPIO/ADC） | 2–6 KB | 10–30 KB | ✅ 5–8 个 |
+| 路由规则 / 定时任务 | <1 KB | 0 | ✅ 几十条 |
+| MQTT 客户端 | 8–12 KB | 60–100 KB | ✅ 2–3 个 |
+| 音频播放（I2S） | 20–35 KB（DMA 必须内部） | 120–200 KB | ⚠️ 1 个，需先腾内部 RAM |
+| 摄像头 / 视频 | 10–20 KB | 150–300 KB | ⚠️ 可行（代码已够），大缓冲必须走 PSRAM |
+| 语音唤醒（AFE） | 150–300 KB | 300 KB+ | ❌ 内部 RAM 不足 |
+
+**结论**：内部 RAM 是唯一硬约束；约可再加 15–20 个轻量功能，或 2–3 个中型外设功能。
+
+---
+
+## 8. 已知问题与后续计划
 
 | 项 | 状态 / 说明 |
 |---|---|
@@ -335,17 +412,23 @@ temp     = temp_raw * 200 / 1048576 - 50
 | 底部空白区 | y≈170–240 预留，可接：通知滚动条、天气、3×3 LED 状态映射、系统负载等 |
 | 硬件按钮（GPIO21） | 主题切换/对话翻页双语义已实现；`ui_button.txt=21` 已配置；物理按键尚未焊接，仅用短接验证过主题切换 |
 | 农历节气/节日 | 仅实现年月日，节气与节日未做 |
+| 远程 OTA | **已放弃**：分区表移除了 ota_1，只有单 app 槽；升级请用 USB 烧录 |
+| 内部 RAM 碎片化 | 89 KB 剩余但最大连续块仅 31 KB；加 DMA/TLS 密集型功能前先看 `mem:` 日志 |
+| 会写 Flash 的任务 | 栈必须在内部 RAM（已全局禁用 PSRAM 任务栈），新增任务无需额外处理 |
 
 ---
 
-## 8. 复现步骤（从零到当前状态）
+## 9. 复现步骤（从零到当前状态）
 
 1. clone 仓库，安装 ESP-IDF v6.0.2
 2. `pip install esp-bmgr-assist fonttools brotli`
 3. `idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1_N32R16V_breadboard`
 4. 在 `board_manager.defaults` 追加 16 MB flash + `partitions_16MB.csv`
-5. `idf.py reconfigure` → 打 `rules.ninja` 补丁 → `cd build && ninja`
-6. 烧录（§2.4）
+   （分区表用仓库内的 `partitions_16MB.csv`：app 6M / system 2600K / storage 7500K，无 ota_1）
+5. `idf.py reconfigure` → 打 `rules.ninja` 补丁（`tools/device_scripts/patch_rules_ninja.py`）
+   → `cd build && ninja`
+   `sdkconfig.defaults` 已包含 XIP 关闭与 PSRAM 任务栈禁用，无需额外操作
+6. 烧录（§2.5）
 7. 上传 §3 的运行时文件与粗体字体，`router --reload`
 8. 重启，确认日志出现：
    - `system_ui: flip clock style from disk: 1`
@@ -355,7 +438,7 @@ temp     = temp_raw * 200 / 1048576 - 50
 
 ---
 
-## 9. 附录：`rules.ninja` 补丁脚本
+## 10. 附录：`rules.ninja` 补丁脚本
 
 ```python
 # tools/device_scripts/patch_rules_ninja.py
