@@ -23,6 +23,7 @@
 #define THEME_BUTTON_FILE_REL "static/ui_button.txt"
 #define THEME_BUTTON_POLL_MS 20
 #define THEME_BUTTON_DEBOUNCE 3      /* consecutive samples */
+#define BUTTON_LONG_PRESS_MS 1000    /* hold to open the QR page */
 
 static TaskHandle_t s_button_task;
 static int s_button_gpio = -1;
@@ -58,6 +59,8 @@ static void theme_button_task(void *arg)
     (void)arg;
     int stable = 1;
     int count = 0;
+    int held_ms = 0;
+    bool long_fired = false;
 
     while (true) {
         int level = gpio_get_level(s_button_gpio);
@@ -67,14 +70,30 @@ static void theme_button_task(void *arg)
             stable = level;
             count = 0;
             if (level == 0) {
-                /* pressed (active low): scroll the chat view, otherwise switch theme */
-                ESP_LOGI(SYSTEM_UI_TAG, "button pressed");
+                /* pressed (active low) */
+                held_ms = 0;
+                long_fired = false;
+            } else if (!long_fired) {
+                /* released: short press actions */
+                ESP_LOGI(SYSTEM_UI_TAG, "button short press (%d ms)", held_ms);
                 if (system_ui_chat_is_visible()) {
-                    if (system_ui_chat_page_down() != ESP_OK) {
-                        ESP_LOGW(SYSTEM_UI_TAG, "chat page down failed");
-                    }
+                    (void)system_ui_chat_page_down();
+                } else if (system_ui_qr_is_visible()) {
+                    system_ui_qr_hide();
                 } else if (system_ui_flip_next_theme() != ESP_OK) {
                     ESP_LOGW(SYSTEM_UI_TAG, "theme switch failed");
+                }
+            }
+        }
+
+        /* long press while still held */
+        if (stable == 0 && !long_fired) {
+            held_ms += THEME_BUTTON_POLL_MS;
+            if (held_ms >= BUTTON_LONG_PRESS_MS) {
+                long_fired = true;
+                ESP_LOGI(SYSTEM_UI_TAG, "button long press -> qr view");
+                if (system_ui_qr_show() != ESP_OK) {
+                    ESP_LOGW(SYSTEM_UI_TAG, "qr show failed");
                 }
             }
         }

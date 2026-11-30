@@ -80,7 +80,7 @@ esp_err_t app_claw_get_config(app_claw_config_t *out_config);
 esp_err_t app_claw_apply_config(const app_claw_config_t *config);
 claw_core_handle_t app_claw_get_core(void);
 esp_err_t app_claw_ui_start(void);
-esp_err_t app_claw_set_network_status(bool sta_connected, const char *ap_ssid);
+esp_err_t app_claw_set_network_status(bool sta_connected, const char *ap_ssid, const char *sta_ip);
 
 #ifdef __cplusplus
 }

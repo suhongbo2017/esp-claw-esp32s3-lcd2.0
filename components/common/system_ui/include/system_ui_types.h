@@ -31,6 +31,8 @@ typedef struct {
 typedef struct {
     bool sta_connected;
     const char *ap_ssid;
+    /** IPv4 address of the STA interface, NULL when disconnected. */
+    const char *sta_ip;
 } system_ui_network_state_t;
 
 typedef struct {

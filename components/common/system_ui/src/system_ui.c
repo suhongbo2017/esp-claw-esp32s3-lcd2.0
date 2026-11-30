@@ -115,6 +115,21 @@ static void system_ui_handle_jobs_action_event(const system_ui_work_event_t *eve
     }
 }
 
+static void system_ui_handle_qr_event(const system_ui_work_event_t *event)
+{
+    if (system_ui_lock() != ESP_OK) {
+        return;
+    }
+    if (s_ui.started && event->generation == s_ui.generation) {
+        if (event->type == SYSTEM_UI_WORK_EVENT_QR_SHOW) {
+            (void)system_ui_qr_show_locked();
+        } else {
+            system_ui_qr_hide_locked();
+        }
+    }
+    system_ui_unlock();
+}
+
 static void system_ui_handle_chat_event(const system_ui_work_event_t *event)
 {
     if (system_ui_lock() != ESP_OK) {
@@ -134,6 +149,9 @@ static void system_ui_handle_chat_event(const system_ui_work_event_t *event)
     free(event->chat.text);
 }
 
+esp_err_t system_ui_set_network_status_with_ip(bool sta_connected, const char *ap_ssid,
+                                               const char *sta_ip);
+
 static void system_ui_handle_network_status_event(const system_ui_work_event_t *event)
 {
     if (system_ui_lock() != ESP_OK) {
@@ -142,6 +160,7 @@ static void system_ui_handle_network_status_event(const system_ui_work_event_t *
     if (s_ui.started && event->generation == s_ui.generation) {
         s_ui.sta_connected = event->network_status.sta_connected;
         strlcpy(s_ui.ap_ssid, event->network_status.ap_ssid, sizeof(s_ui.ap_ssid));
+        strlcpy(s_ui.sta_ip, event->network_status.sta_ip, sizeof(s_ui.sta_ip));
         system_ui_home_update_locked();
     }
     system_ui_unlock();
@@ -193,6 +212,10 @@ static void system_ui_event_task(void *arg)
             break;
         case SYSTEM_UI_WORK_EVENT_NETWORK_STATUS:
             system_ui_handle_network_status_event(&event);
+            break;
+        case SYSTEM_UI_WORK_EVENT_QR_SHOW:
+        case SYSTEM_UI_WORK_EVENT_QR_HIDE:
+            system_ui_handle_qr_event(&event);
             break;
         case SYSTEM_UI_WORK_EVENT_CHAT_USER:
         case SYSTEM_UI_WORK_EVENT_CHAT_REPLY:
@@ -509,7 +532,7 @@ esp_err_t system_ui_set_callbacks(const system_ui_callbacks_t *callbacks, void *
 esp_err_t system_ui_update_network(const system_ui_network_state_t *state)
 {
     ESP_RETURN_ON_FALSE(state != NULL, ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "network state missing");
-    return system_ui_set_network_status(state->sta_connected, state->ap_ssid);
+    return system_ui_set_network_status_with_ip(state->sta_connected, state->ap_ssid, state->sta_ip);
 }
 
 esp_err_t system_ui_set_activity(bool active)
@@ -604,5 +627,24 @@ void system_ui_chat_hide(void)
         return;
     }
     system_ui_chat_hide_locked();
+    system_ui_unlock();
+}
+
+esp_err_t system_ui_qr_show(void)
+{
+    ESP_RETURN_ON_FALSE(s_ui.started, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "runtime not started");
+    system_ui_work_event_t event = {
+        .type = SYSTEM_UI_WORK_EVENT_QR_SHOW,
+        .generation = s_ui.generation,
+    };
+    return system_ui_post_work_event(&event, 0);
+}
+
+void system_ui_qr_hide(void)
+{
+    if (!s_ui.started || system_ui_lock() != ESP_OK) {
+        return;
+    }
+    system_ui_qr_hide_locked();
     system_ui_unlock();
 }

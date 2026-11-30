@@ -19,6 +19,7 @@
  * CLAW_PATH_DATA/static/ui_style.txt selects the layout:
  *   "flip1" -> single row HH:MM:SS, all cards the same size
  *   "flip2" -> HH:MM cards larger, seconds cards smaller
+ *   "face4" -> big HH:MM digits with a small seconds label (see home_screen.c)
  * Anything else falls back to the classic clock screen.
  *
  * CLAW_PATH_DATA/static/ui_theme.txt selects the colour theme (index into
@@ -33,6 +34,7 @@
 #define FLIP_STYLE_NONE 0
 #define FLIP_STYLE_ROW6 1
 #define FLIP_STYLE_BIG4 2
+#define FLIP_STYLE_FACE4 SYSTEM_UI_HOME_STYLE_FACE4   /* 大数字+小秒，由 home_screen.c 创建 */
 
 #define FLIP_STYLE_FILE_REL "static/ui_style.txt"
 #define FLIP_THEME_FILE_REL "static/ui_theme.txt"
@@ -236,7 +238,9 @@ int system_ui_flip_style_from_disk(void)
         return FLIP_STYLE_NONE;
     }
     if (fread(buf, 1, sizeof(buf) - 1, fp) > 0) {
-        if (strstr(buf, "flip2")) {
+        if (strstr(buf, "face4")) {
+            style = FLIP_STYLE_FACE4;
+        } else if (strstr(buf, "flip2")) {
             style = FLIP_STYLE_BIG4;
         } else if (strstr(buf, "flip1")) {
             style = FLIP_STYLE_ROW6;

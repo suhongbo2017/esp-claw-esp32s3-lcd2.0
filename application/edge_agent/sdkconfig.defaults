@@ -141,3 +141,6 @@ CONFIG_PIX_CVT_YUV_TO_YUV_SUPPORT=n
 # assert (esp_task_stack_is_sane_cache_disabled) because the cache is disabled
 # during flash operations, making PSRAM-backed stacks inaccessible.
 # CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM is not set
+
+# QR code widget for the LAN management page link
+CONFIG_LV_USE_QRCODE=y

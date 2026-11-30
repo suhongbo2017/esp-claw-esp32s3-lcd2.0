@@ -147,7 +147,7 @@ python C:\esp-idf-6.0.2\components\esptool_py\esptool\esptool.py -p COM25 -b 921
 
 | 路径 | 作用 | 写入方 |
 |---|---|---|
-| `static/ui_style.txt` | 主界面布局：`flip1`（单行六卡）/ `flip2`（大时分卡）/ 其它值 = 经典大时钟 | 手动 / HTTP 上传 |
+| `static/ui_style.txt` | 主界面布局：`flip1`（单行六卡）/ `flip2`（大时分卡）/ `face4`（大数字 HH:MM + 右侧小秒，沿用经典钟的时间/日期区域）/ 其它值 = 经典大时钟 | 手动 / HTTP 上传 |
 | `static/ui_theme.txt` | 主题序号 `0..4` | 手写或按钮切换 |
 | `static/ui_button.txt` | 主题按钮 GPIO 号（如 `9`）；文件不存在 = 禁用按钮 | 手动 |
 | `static/climate.txt` | `25.3,38.4`（温度, 湿度）由温湿度守护写入 | `climate_daemon.lua` |

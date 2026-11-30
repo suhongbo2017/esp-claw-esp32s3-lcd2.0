@@ -661,6 +661,10 @@ esp_err_t app_claw_ui_start(void)
     if (button_err != ESP_OK) {
         ESP_LOGW(TAG, "theme button start failed: %s", esp_err_to_name(button_err));
     }
+    esp_err_t mem_err = system_ui_mem_monitor_start();
+    if (mem_err != ESP_OK) {
+        ESP_LOGW(TAG, "memory monitor start failed: %s", esp_err_to_name(mem_err));
+    }
 #if CONFIG_APP_CLAW_CAP_LUA
     const system_ui_callbacks_t callbacks = {
         .on_launcher_select = app_claw_app_select_cb,
@@ -678,17 +682,19 @@ esp_err_t app_claw_ui_start(void)
 #endif
 }
 
-esp_err_t app_claw_set_network_status(bool sta_connected, const char *ap_ssid)
+esp_err_t app_claw_set_network_status(bool sta_connected, const char *ap_ssid, const char *sta_ip)
 {
 #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
     const system_ui_network_state_t state = {
         .sta_connected = sta_connected,
         .ap_ssid = ap_ssid,
+        .sta_ip = sta_ip,
     };
     return system_ui_update_network(&state);
 #else
     (void)sta_connected;
     (void)ap_ssid;
+    (void)sta_ip;
     return ESP_OK;
 #endif
 }

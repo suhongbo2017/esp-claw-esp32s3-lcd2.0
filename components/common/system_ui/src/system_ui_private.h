@@ -139,6 +139,8 @@ typedef enum {
     SYSTEM_UI_WORK_EVENT_CHAT_USER,
     SYSTEM_UI_WORK_EVENT_CHAT_REPLY,
     SYSTEM_UI_WORK_EVENT_CHAT_PAGE,
+    SYSTEM_UI_WORK_EVENT_QR_SHOW,
+    SYSTEM_UI_WORK_EVENT_QR_HIDE,
 } system_ui_work_event_type_t;
 
 typedef enum {
@@ -162,6 +164,7 @@ typedef struct {
         struct {
             bool sta_connected;
             char ap_ssid[64];
+            char sta_ip[16];
         } network_status;
         struct {
             char *text;   /* heap buffer, freed by the UI event task */
@@ -191,6 +194,7 @@ typedef struct {
     lv_obj_t *status_label;
     lv_obj_t *time_label;
     lv_obj_t *date_label;
+    lv_obj_t *sec_label;      /* face4：大数字旁边的秒；其它样式为 NULL */
     lv_timer_t *home_clock_timer;
     lv_obj_t *overlay_root;
     lv_obj_t *overlay_dot;
@@ -242,6 +246,7 @@ typedef struct {
     bool jobs_visible;
     bool sta_connected;
     char ap_ssid[64];
+    char sta_ip[16];
     char font_path[SYSTEM_UI_PATH_MAX];
 } system_ui_state_t;
 
@@ -277,6 +282,9 @@ void system_ui_home_update_locked(void);
 void system_ui_delete_home_locked(void);
 
 /* Flip-clock home layouts (style selected by CLAW_PATH_DATA/static/ui_style.txt). */
+/* ui_style.txt 取值：flip1 / flip2 / face4（大数字+小秒）；其它值回落经典时钟。 */
+#define SYSTEM_UI_HOME_STYLE_FACE4 3
+
 int system_ui_flip_style_from_disk(void);
 esp_err_t system_ui_flip_create_locked(lv_obj_t *parent, int style);
 void system_ui_flip_delete_locked(void);
@@ -295,6 +303,12 @@ void system_ui_chat_add_reply_locked(const char *text);
 void system_ui_chat_hide_locked(void);
 bool system_ui_chat_page_down_locked(void);
 bool system_ui_chat_is_visible(void);
+
+/* QR view: LAN management page link for phone scanning. */
+void system_ui_qr_delete_locked(void);
+esp_err_t system_ui_qr_show_locked(void);
+void system_ui_qr_hide_locked(void);
+bool system_ui_qr_is_visible(void);
 
 /* Chinese lunar calendar helpers. */
 esp_err_t system_ui_lunar_from_solar(int year, int month, int day,
@@ -333,6 +347,8 @@ esp_err_t system_ui_callback_lock(void);
 void system_ui_callback_unlock(void);
 
 esp_err_t system_ui_set_network_status(bool sta_connected, const char *ap_ssid);
+esp_err_t system_ui_set_network_status_with_ip(bool sta_connected, const char *ap_ssid,
+                                               const char *sta_ip);
 esp_err_t system_ui_overlay_set_visible(bool visible);
 esp_err_t system_ui_launcher_set_select_callback(system_ui_launcher_select_cb_t cb, void *user_ctx);
 esp_err_t system_ui_jobs_set_provider(system_ui_jobs_provider_cb_t cb, void *user_ctx);

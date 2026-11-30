@@ -27,6 +27,7 @@ typedef struct {
 } system_ui_home_layout_t;
 
 static esp_err_t system_ui_home_create_classic_clock_locked(system_ui_home_layout_t layout);
+static esp_err_t system_ui_home_create_big_time_locked(system_ui_home_layout_t layout);
 
 static system_ui_home_layout_t system_ui_home_layout(void)
 {
@@ -58,7 +59,8 @@ static void system_ui_home_update_clock_locked(void)
     char time_text[16];
     char date_text[32];
 
-    if (now > 0 && localtime_r(&now, &tm_now)) {
+    bool has_time = now > 0 && localtime_r(&now, &tm_now);
+    if (has_time) {
         strftime(time_text, sizeof(time_text), "%H:%M", &tm_now);
         strftime(date_text, sizeof(date_text), "%a, %d %b", &tm_now);
     } else {
@@ -68,6 +70,11 @@ static void system_ui_home_update_clock_locked(void)
 
     if (s_ui.time_label) {
         lv_label_set_text(s_ui.time_label, time_text);
+    }
+    if (s_ui.sec_label) {
+        char sec_text[4];
+        snprintf(sec_text, sizeof(sec_text), has_time ? "%02d" : "--", tm_now.tm_sec);
+        lv_label_set_text(s_ui.sec_label, sec_text);
     }
     if (s_ui.date_label) {
         lv_label_set_text(s_ui.date_label, date_text);
@@ -144,6 +151,9 @@ static esp_err_t system_ui_create_home_tile_locked(void)
 
     /* Optional flip-clock layout; falls back to the classic clock page. */
     s_home_flip_style = system_ui_flip_style_from_disk();
+    if (s_home_flip_style == SYSTEM_UI_HOME_STYLE_FACE4) {
+        return system_ui_home_create_big_time_locked(layout);
+    }
     if (s_home_flip_style != 0) {
         return system_ui_flip_create_locked(s_ui.home_tile, s_home_flip_style);
     }
@@ -173,6 +183,23 @@ static esp_err_t system_ui_home_create_classic_clock_locked(system_ui_home_layou
     s_ui.home_clock_timer = lv_timer_create(system_ui_home_clock_timer_cb, 1000, NULL);
     ESP_RETURN_ON_FALSE(s_ui.home_clock_timer != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create home clock timer failed");
     system_ui_home_update_locked();
+    return ESP_OK;
+}
+
+static esp_err_t system_ui_home_create_big_time_locked(system_ui_home_layout_t layout)
+{
+    /* face4：沿用经典钟的时间/日期与刷新定时器，只在时钟行右侧补一个秒。
+     * 不新增布局档位，clock_w/clock_h/date_y 与经典钟完全一致。 */
+    ESP_RETURN_ON_ERROR(system_ui_home_create_classic_clock_locked(layout),
+                        SYSTEM_UI_TAG, "create classic clock failed");
+
+    s_ui.sec_label = lv_label_create(s_ui.home_tile);
+    ESP_RETURN_ON_FALSE(s_ui.sec_label != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create seconds failed");
+    lv_obj_set_style_text_color(s_ui.sec_label, system_ui_color(SYSTEM_UI_COLOR_MUTED), 0);
+    lv_obj_set_style_text_align(s_ui.sec_label, LV_TEXT_ALIGN_RIGHT, 0);
+    system_ui_apply_small_font(s_ui.sec_label);
+    lv_obj_align(s_ui.sec_label, LV_ALIGN_TOP_RIGHT, -layout.pad, layout.clock_y + layout.clock_h - 24);
+    lv_label_set_text(s_ui.sec_label, "--");
     return ESP_OK;
 }
 
@@ -268,9 +295,11 @@ void system_ui_delete_home_locked(void)
     s_ui.status_label = NULL;
     s_ui.time_label = NULL;
     s_ui.date_label = NULL;
+    s_ui.sec_label = NULL;
 }
 
-esp_err_t system_ui_set_network_status(bool sta_connected, const char *ap_ssid)
+static esp_err_t system_ui_set_network_status_ip(bool sta_connected, const char *ap_ssid,
+                                                const char *sta_ip)
 {
     system_ui_work_event_t event = {
         .type = SYSTEM_UI_WORK_EVENT_NETWORK_STATUS,
@@ -281,5 +310,19 @@ esp_err_t system_ui_set_network_status(bool sta_connected, const char *ap_ssid)
     event.generation = s_ui.generation;
     event.network_status.sta_connected = sta_connected;
     strlcpy(event.network_status.ap_ssid, ap_ssid ? ap_ssid : "", sizeof(event.network_status.ap_ssid));
+    strlcpy(event.network_status.sta_ip, sta_ip ? sta_ip : "", sizeof(event.network_status.sta_ip));
     return system_ui_post_work_event(&event, pdMS_TO_TICKS(100));
+}
+
+esp_err_t system_ui_set_network_status(bool sta_connected, const char *ap_ssid)
+{
+    return system_ui_set_network_status_ip(sta_connected, ap_ssid, NULL);
+}
+
+/* Internal entry point used by system_ui_update_network(); keeps the public
+ * two-argument API compatible while carrying the STA IPv4 address. */
+esp_err_t system_ui_set_network_status_with_ip(bool sta_connected, const char *ap_ssid,
+                                               const char *sta_ip)
+{
+    return system_ui_set_network_status_ip(sta_connected, ap_ssid, sta_ip);
 }
