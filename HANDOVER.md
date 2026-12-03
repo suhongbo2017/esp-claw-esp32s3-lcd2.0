@@ -149,7 +149,7 @@ python C:\esp-idf-6.0.2\components\esptool_py\esptool\esptool.py -p COM25 -b 921
 - **烧 `storage.bin` 会清空 DATA 分区**（`/fatfs`），之后必须重新上传 §3 的运行时文件与字体
 - 硬复位（不重新烧录）：`esptool.py --chip esp32s3 -p COM25 run`
 
-> COM25 实测（2026-12-03）：由本提交后的干净构建烧录，含 `face4`、二维码、WiFi 图标状态与底部网络提示；具体版本戳见启动日志的 `ESP-Claw git version`。
+> COM25 实测（2026-12-03）：由 `31fdfcd1` 的干净构建烧录，含 `face4`、二维码、WiFi 图标状态、底部网络提示与字体 fallback；版本戳见启动日志 `ESP-Claw git version`。
 
 ---
 

@@ -344,8 +344,8 @@
   - `flip_clock.c`：底部新增小字提示。已连接显示 `IP <sta_ip>`；未连接且 AP 活跃显示 `配网：连接 <ap_ssid>` + `浏览器打开 192.168.4.1`；AP 也未开时提示串口配置。
   - `system_ui_private.h`：抽出共享常量 `SYSTEM_UI_AP_FALLBACK_IP`，`qr_view.c` 复用。
   - `home_screen.c`：网络状态事件到达时立即刷新底部提示，不必等 1 s 定时器。
-- **验证**：编译通过并烧录 COM25；串口日志依次出现 `flip net hint: Wi-Fi 未连接` 与 `flip net hint: 配网：连接 esp-claw-AEBBB5 / 浏览器打开 192.168.4.1`。STA 已连接时的 IP 提示分支未在无可用 AP 环境实机触发。
-- **遗留**：提示文字依赖 DATA 字体子集，新增字符（配网/连接/访问等）需确认字体覆盖。
+- **验证**：编译通过并烧录 COM25；串口日志出现 `flip net hint: Wi-Fi 未连接`、`配网：连接 esp-claw-AEBBB5 / 浏览器打开 192.168.4.1`，STA 连上后出现 `IP  192.168.102.30`。
+- **遗留**：提示文字依赖 DATA 字体子集；`浏` 缺字已由 L49 的 fallback 解决。
 
 ### L49 农历 `廿` / 配网 `浏` 缺字
 - **现象**：农历二十至廿九显示为空白；新配网提示中的“浏览器”同样缺字。
@@ -354,7 +354,7 @@
   - 从完整 `NotoSansSC-Bold` 生成 1.9 KB 的 `fonts/NotoSansSC-fallback.ttf`（仅 `廿浏卅`），放入 SYSTEM 分区。
   - `font_assets.c` 为正文/时钟/小字三套字体设置 LVGL `fallback` 链；DATA 字体缺字时自动回退。
   - `character.txt` 补入 `廿浏卅`，避免后续系统字体再次缺字。
-- **验证**：启动日志出现 `ui fallback font loaded: fonts/NotoSansSC-fallback.ttf, size=1872`；渲染效果需目视确认。
+- **验证**：启动日志出现 `ui fallback font loaded: fonts/NotoSansSC-fallback.ttf, size=1872`；fallback cmap 含 `廿/浏/卅`，LVGL 对三套字体均启用回退。面板像素未目视确认。
 
 ---
 
