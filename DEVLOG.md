@@ -356,6 +356,14 @@
   - `character.txt` 补入 `廿浏卅`，避免后续系统字体再次缺字。
 - **验证**：启动日志出现 `ui fallback font loaded: fonts/NotoSansSC-fallback.ttf, size=1872`；fallback cmap 含 `廿/浏/卅`，LVGL 对三套字体均启用回退。面板像素未目视确认。
 
+### L50 管理页表盘选择
+- **动机**：切换表盘需要在串口/文件管理里手写 `ui_style.txt`，对普通用户不可见。
+- **改动**：
+  - `frontend_source/src/pages/StatusPage.tsx`：新增“显示/Display”区块，读取 `/files/static/ui_style.txt` 并映射为 `flip1/flip2/face4/classic`；选择后点“应用”写入 `/api/files/upload`，随后弹出重启确认。
+  - `i18n/en.ts`、`i18n/zh-cn.ts`：新增表盘相关文案。
+  - 重新构建并提交 `dist/index.html.gz`，固件重新嵌入前端资源。
+- **验证**：`pnpm typecheck` / `pnpm build` 通过；浏览器实测：选择 `flip1` → 应用后 `/files/static/ui_style.txt` 变为 `flip1` 且出现重启确认框；取消后恢复 `face4`，文件同步恢复。
+
 ---
 
 ## 阶段 9 · 文档与提交

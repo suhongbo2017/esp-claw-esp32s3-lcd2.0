@@ -173,6 +173,8 @@ curl -X POST --data-binary @file "http://<IP>/api/files/upload?path=/static/file
 curl -X POST -H "Content-Type: application/json" -d '{"path":"/fonts"}' http://<IP>/api/files/mkdir
 ```
 
+管理页切换表盘：`系统状态 → 显示 → 表盘`，选择后点“应用”，设备重启生效（写入 `static/ui_style.txt`）。
+
 串口 CLI（115200，8N1）：
 
 ```
