@@ -1,9 +1,11 @@
-import { createSignal, type Component } from 'solid-js';
+import { createSignal, onMount, Show, type Component } from 'solid-js';
 import { t } from '../i18n';
+import { fetchFileContent, saveFileContent } from '../api/client';
 import { TabShell } from '../components/layout/TabShell';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StaticConfigBlock } from '../components/ui/ConfigBlocks';
 import { Button } from '../components/ui/Button';
+import { SelectInput } from '../components/ui/FormField';
 import { RestartConfirmModal } from '../components/system/RestartConfirmModal';
 import { appStatus, reloadStatus } from '../state/config';
 import { pushToast } from '../state/toast';
@@ -27,8 +29,49 @@ const InfoRow: Component<{ label: string; value?: string; mono?: boolean }> = (p
   );
 };
 
+const DIAL_STYLE_FILE = '/static/ui_style.txt';
+type DialStyle = 'flip1' | 'flip2' | 'face4' | 'classic';
+
+function dialFromFile(content: string): DialStyle {
+  if (content.includes('face4')) return 'face4';
+  if (content.includes('flip2')) return 'flip2';
+  if (content.includes('flip1')) return 'flip1';
+  return 'classic';
+}
+
 export const StatusPage: Component<{ onRestartRequest: () => void }> = (props) => {
   const [confirmOpen, setConfirmOpen] = createSignal(false);
+  const [dial, setDial] = createSignal<DialStyle>('flip1');
+  const [savedDial, setSavedDial] = createSignal<DialStyle>('flip1');
+  const [dialLoading, setDialLoading] = createSignal(true);
+  const [dialSaving, setDialSaving] = createSignal(false);
+
+  onMount(async () => {
+    try {
+      const file = await fetchFileContent(DIAL_STYLE_FILE, { allowMissing: true });
+      const value = dialFromFile(file.content);
+      setDial(value);
+      setSavedDial(value);
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setDialLoading(false);
+    }
+  });
+
+  const applyDial = async () => {
+    setDialSaving(true);
+    try {
+      await saveFileContent(DIAL_STYLE_FILE, dial());
+      setSavedDial(dial());
+      pushToast(t('dialSaved') as string, 'success');
+      setConfirmOpen(true);
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setDialSaving(false);
+    }
+  };
 
   const reload = async () => {
     try {
@@ -81,6 +124,37 @@ export const StatusPage: Component<{ onRestartRequest: () => void }> = (props) =
               value={appStatus()?.storage_base_path}
               mono
             />
+          </div>
+        </StaticConfigBlock>
+        <StaticConfigBlock title={t('sectionDisplay') as string}>
+          <div class="grid gap-3 sm:grid-cols-2 pt-2 sm:items-end">
+            <SelectInput
+              label={t('dialLabel') as string}
+              hint={t('dialHint') as string}
+              value={dial()}
+              disabled={dialLoading() || dialSaving()}
+              onInput={(event) => setDial(event.currentTarget.value as DialStyle)}
+            >
+              <option value="flip1">{t('dialFlip1') as string}</option>
+              <option value="flip2">{t('dialFlip2') as string}</option>
+              <option value="face4">{t('dialFace4') as string}</option>
+              <option value="classic">{t('dialClassic') as string}</option>
+            </SelectInput>
+            <div class="flex items-center gap-3 pb-1">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={dialLoading() || dialSaving() || dial() === savedDial()}
+                onClick={() => void applyDial()}
+              >
+                {dialSaving() ? (t('dialSaving') as string) : (t('dialApply') as string)}
+              </Button>
+              <Show when={dial() !== savedDial()}>
+                <span class="text-[0.72rem] text-[var(--color-text-muted)]">
+                  {t('dialPending') as string}
+                </span>
+              </Show>
+            </div>
           </div>
         </StaticConfigBlock>
       </div>
