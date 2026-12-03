@@ -4,9 +4,9 @@
 每条包含：**动机 → 改动 → 文件 → 验证 → 遗留/根因**。
 架构与接线说明见 [`HANDOVER.md`](HANDOVER.md)。
 
-- 开发日期：2026-11-19 ~ 2026-11-20
+- 开发日期：2026-11-19 ~ 2026-12-03
 - 基线：`master` @ `50072775`
-- 提交：`e16250ca`
+- 提交：`e16250ca`（初版）→ `210573e7` → `ff29570a` → `2e905efa` → `b5635e58`（+ 2026-12-03 修复）
 - 目标板：ESP32-S3 DevKitC-1（实际 **N16R8**：16 MB Flash + 8 MB Octal PSRAM），串口 COM25
 - 环境：ESP-IDF v6.0.2 (`C:\esp-idf-6.0.2`)，Windows
 
@@ -111,6 +111,7 @@
   - 路由规则 `startup_pir_presence_daemon`：`boot_completed` → `run_script`（`async: true`）。
 - **验证**：开机日志 `matched rule=startup_pir_presence_daemon` + `Queued Lua async job ... timeout_ms=0`。
 - **后续**：该功能已从 UI 移除（见 L31），规则改为只启动气候守护。
+- **部署状态（2026-12-03 核查）**：设备 `/fatfs/static` 未部署 `pir_daemon.lua` / `pir_scope.lua`，也无 `pir_state.txt`；脚本仅保留在 `tools/device_scripts/`。
 
 ### L15 逻辑分析仪式波形显示（调试工具）
 - `pir_scope.lua`：整屏滚动波形（200 ms/列，约 64 s 窗口），绿=高、蓝=低、黄=边沿，底部显示高电平占比。
@@ -314,7 +315,41 @@
 
 ---
 
-## 阶段 7 · 文档与提交
+## 阶段 7 · 管理页二维码与 face4（2026-11-28 ~ 11-30）
+
+### L46 管理页二维码 + 按钮长按（`qr_view.c`）
+- **动机**：设备没有输入设备，手机扫码即可打开内置 HTTP 管理页，无需先查 IP。
+- **改动**：
+  - 新增 `components/common/system_ui/src/qr_view.c`：`lv_layer_top` 全屏浮层，120×120 二维码，内容 `http://<STA IP>/`；未连 STA 回退 `192.168.4.1`；30 s 自动隐藏。
+  - `theme_button.c`：按住 1 s 呼出二维码；二维码可见时短按关闭。
+  - `system_ui.c`：新增 `QR_SHOW`/`QR_HIDE` 工作事件；网络状态事件携带 STA IP。
+  - `sdkconfig.defaults`：新增 `CONFIG_LV_USE_QRCODE=y`。
+- **验证**：串口日志 `button long press -> qr view`、`qr view: http://<ip>/`；30 s 后 `qr view: hidden (idle)`。
+- **遗留**：物理按键未焊接，长按路径尚未实机验证。
+
+### L47 face4 大数字表盘
+- **动机**：在经典钟布局上突出 HH:MM，右侧补秒，不新增布局档位。
+- **改动**：`home_screen.c` 新增 `system_ui_home_create_big_time_locked()`，沿用经典钟时间/日期与 1 s 定时器，只加小号秒 label；`flip_clock.c` 的 `ui_style.txt` 解析支持 `face4`。
+- **验证**：`ui_style.txt=face4` 重启后显示大数字 HH:MM + 右侧小秒；RTC 无效时秒显示 `--`。
+- **遗留**：设备需重烧 app 才会包含该表盘。
+
+---
+
+## 阶段 8 · 网络状态可视化（2026-12-03）
+
+### L48 WiFi 图标状态 + 底部网络提示
+- **动机**：原 WiFi 图标不管连接状态都一样；底部 y≈172–234 空白未利用，用户看不出设备是否联网、该怎么配网。
+- **改动**：
+  - `flip_clock.c`：WiFi 图标随 STA 状态切换——已连接为主题深色底 + 绿色图标；未连接为深灰底 + 灰色图标并叠加斜杠。
+  - `flip_clock.c`：底部新增小字提示。已连接显示 `IP <sta_ip>`；未连接且 AP 活跃显示 `配网：连接 <ap_ssid>` + `浏览器打开 192.168.4.1`；AP 也未开时提示串口配置。
+  - `system_ui_private.h`：抽出共享常量 `SYSTEM_UI_AP_FALLBACK_IP`，`qr_view.c` 复用。
+  - `home_screen.c`：网络状态事件到达时立即刷新底部提示，不必等 1 s 定时器。
+- **验证**：编译通过并烧录 COM25；串口日志依次出现 `flip net hint: Wi-Fi 未连接` 与 `flip net hint: 配网：连接 esp-claw-AEBBB5 / 浏览器打开 192.168.4.1`。STA 已连接时的 IP 提示分支未在无可用 AP 环境实机触发。
+- **遗留**：提示文字依赖 DATA 字体子集，新增字符（配网/连接/访问等）需确认字体覆盖。
+
+---
+
+## 阶段 9 · 文档与提交
 
 ### L32 文档
 - 新增 `HANDOVER.md`（接线、编译烧录、运行时文件、UI 架构、脚本、已知问题、复现步骤）。
@@ -322,7 +357,11 @@
 - 新增本文档 `DEVLOG.md`。
 
 ### L33 提交
-- commit `e16250ca`：3 个新源文件 + 5 个修改文件 + 板级配置 + 文档 + `tools/device_scripts/`、`tools/ui_design/`。
+- `e16250ca`：翻页钟/农历/对话视图初版 + 板级配置 + `tools/device_scripts/`、`tools/ui_design/`。
+- `210573e7`：新增 `DEVLOG.md`。
+- `ff29570a`：对话视图气泡消息流 + 时间戳 + 按钮翻页。
+- `2e905efa`：回收 ota_1、关闭 PSRAM XIP/任务栈、新增内存监控。
+- `b5635e58`：face4 表盘、管理页二维码与按钮长按、STA IP 事件、启动内存监控。
 
 ---
 

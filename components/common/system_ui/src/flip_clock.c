@@ -47,6 +47,17 @@
 #define FLIP_CHIP_RADIUS 4
 #define FLIP_GRAD_BANDS 2
 
+/* Bottom network hint: AP setup when offline, STA IP when online. */
+#define FLIP_HINT_Y 170
+#define FLIP_HINT_H 68
+#define FLIP_HINT_MARGIN 4
+
+#define FLIP_NET_OFF_BG 0x1b1b1f
+#define FLIP_NET_ON_FG 0x34d399
+#define FLIP_NET_OFF_FG 0x6f6f78
+#define FLIP_HINT_ON_FG 0x9aa0a6
+#define FLIP_HINT_OFF_FG 0xf0a020
+
 #define FLIP_FONT_NORMAL 0
 #define FLIP_FONT_BIG 1
 #define FLIP_FONT_SMALL 2
@@ -133,6 +144,12 @@ typedef struct {
     lv_obj_t *lunar_label;
     lv_obj_t *temp_label;
     lv_obj_t *humi_label;
+    lv_obj_t *net_chip;
+    lv_obj_t *net_icon;
+    lv_obj_t *net_slash;
+    lv_point_precise_t net_slash_pts[2];
+    lv_obj_t *net_hint;
+    char net_hint_last[160];
     lv_timer_t *timer;
     int style;
 } system_ui_flip_state_t;
@@ -454,9 +471,23 @@ static esp_err_t flip_info_rows(lv_obj_t *parent, int y1, int y2)
     s_flip.week_label = flip_chip_label(parent, 188, y1, 78, 30, s_theme->week_bg,
                                         "星期", FLIP_FONT_SMALL);
     ESP_RETURN_ON_FALSE(s_flip.week_label, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "week chip failed");
-    ESP_RETURN_ON_FALSE(flip_chip_label(parent, 272, y1, 38, 30, s_theme->net_bg,
-                                        LV_SYMBOL_WIFI, FLIP_FONT_SMALL),
-                        ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "net chip failed");
+    s_flip.net_chip = flip_box(parent, 272, y1, 38, 30, s_theme->net_bg, 0, FLIP_CHIP_RADIUS);
+    ESP_RETURN_ON_FALSE(s_flip.net_chip, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "net chip failed");
+    s_flip.net_icon = flip_label(s_flip.net_chip, LV_SYMBOL_WIFI, FLIP_INK_LIGHT, FLIP_FONT_SMALL);
+    ESP_RETURN_ON_FALSE(s_flip.net_icon, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "net icon failed");
+
+    s_flip.net_slash_pts[0].x = 7;
+    s_flip.net_slash_pts[0].y = 7;
+    s_flip.net_slash_pts[1].x = 31;
+    s_flip.net_slash_pts[1].y = 23;
+    s_flip.net_slash = lv_line_create(s_flip.net_chip);
+    ESP_RETURN_ON_FALSE(s_flip.net_slash, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "net slash failed");
+    lv_line_set_points(s_flip.net_slash, s_flip.net_slash_pts, 2);
+    lv_obj_set_pos(s_flip.net_slash, 0, 0);
+    lv_obj_set_size(s_flip.net_slash, 38, 30);
+    lv_obj_set_style_line_width(s_flip.net_slash, 2, 0);
+    lv_obj_set_style_line_color(s_flip.net_slash, system_ui_color(FLIP_NET_OFF_FG), 0);
+    lv_obj_add_flag(s_flip.net_slash, LV_OBJ_FLAG_HIDDEN);
 
     s_flip.lunar_label = flip_chip_label(parent, 10, y2, 136, 30, s_theme->lunar_bg,
                                          "农历 --", FLIP_FONT_SMALL);
@@ -508,6 +539,51 @@ static void flip_update_time_locked(void)
     }
 }
 
+void system_ui_flip_network_update_locked(void)
+{
+    if (!s_flip.net_chip) {
+        return; /* flip layout not active */
+    }
+
+    bool online = s_ui.sta_connected;
+    lv_obj_set_style_bg_color(s_flip.net_chip,
+                              system_ui_color(online ? s_theme->net_bg : FLIP_NET_OFF_BG), 0);
+
+    if (s_flip.net_icon) {
+        lv_obj_set_style_text_color(s_flip.net_icon,
+                                    system_ui_color(online ? FLIP_NET_ON_FG : FLIP_NET_OFF_FG), 0);
+        lv_obj_set_style_text_opa(s_flip.net_icon, online ? LV_OPA_COVER : LV_OPA_70, 0);
+    }
+    if (s_flip.net_slash) {
+        if (online) {
+            lv_obj_add_flag(s_flip.net_slash, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_clear_flag(s_flip.net_slash, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+
+    if (!s_flip.net_hint) {
+        return;
+    }
+
+    char hint[160];
+    if (online) {
+        snprintf(hint, sizeof(hint), "IP  %s", s_ui.sta_ip[0] ? s_ui.sta_ip : "--");
+    } else if (s_ui.ap_ssid[0]) {
+        snprintf(hint, sizeof(hint), "配网：连接 %s\n浏览器打开 %s",
+                 s_ui.ap_ssid, SYSTEM_UI_AP_FALLBACK_IP);
+    } else {
+        snprintf(hint, sizeof(hint), "Wi-Fi 未连接\n请通过串口配置网络");
+    }
+    if (strcmp(hint, s_flip.net_hint_last) != 0) {
+        strlcpy(s_flip.net_hint_last, hint, sizeof(s_flip.net_hint_last));
+        ESP_LOGI(SYSTEM_UI_TAG, "flip net hint: %s", hint);
+    }
+    lv_label_set_text(s_flip.net_hint, hint);
+    lv_obj_set_style_text_color(s_flip.net_hint,
+                                system_ui_color(online ? FLIP_HINT_ON_FG : FLIP_HINT_OFF_FG), 0);
+}
+
 void system_ui_flip_tick_locked(void)
 {
     flip_update_time_locked();
@@ -522,6 +598,7 @@ void system_ui_flip_tick_locked(void)
         lv_label_set_text(s_flip.humi_label, humi_text);
     }
 
+    system_ui_flip_network_update_locked();
 }
 
 void system_ui_flip_delete_locked(void)
@@ -581,6 +658,14 @@ esp_err_t system_ui_flip_create_locked(lv_obj_t *parent, int style)
     int info_y1 = big ? 96 : 100;
     int info_y2 = big ? 130 : 134;
     ESP_RETURN_ON_ERROR(flip_info_rows(parent, info_y1, info_y2), SYSTEM_UI_TAG, "info rows failed");
+
+    s_flip.net_hint = lv_label_create(parent);
+    ESP_RETURN_ON_FALSE(s_flip.net_hint, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "net hint failed");
+    lv_obj_set_pos(s_flip.net_hint, FLIP_HINT_MARGIN, FLIP_HINT_Y);
+    lv_obj_set_size(s_flip.net_hint, (int32_t)s_ui.width - 2 * FLIP_HINT_MARGIN, FLIP_HINT_H);
+    lv_label_set_long_mode(s_flip.net_hint, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(s_flip.net_hint, LV_TEXT_ALIGN_CENTER, 0);
+    system_ui_apply_small_font(s_flip.net_hint);
 
     flip_update_time_locked();
     s_flip.timer = lv_timer_create(flip_timer_cb, FLIP_TICK_MS, NULL);

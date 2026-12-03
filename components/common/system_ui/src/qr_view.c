@@ -30,7 +30,6 @@
 #define QR_COLOR_INK 0x101014
 #define QR_COLOR_MUTED 0x6c6c74
 #define QR_COLOR_ACCENT 0x1f7a3f
-#define QR_AP_FALLBACK_IP "192.168.4.1"
 
 typedef struct {
     lv_obj_t *root;
@@ -95,7 +94,7 @@ static esp_err_t qr_ensure_created_locked(void)
 
     s_qr.ip_label = lv_label_create(root);
     ESP_RETURN_ON_FALSE(s_qr.ip_label, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "qr ip label failed");
-    lv_label_set_text(s_qr.ip_label, "192.168.4.1");
+    lv_label_set_text(s_qr.ip_label, SYSTEM_UI_AP_FALLBACK_IP);
     lv_obj_set_style_text_color(s_qr.ip_label, system_ui_color(QR_COLOR_INK), 0);
     lv_obj_set_width(s_qr.ip_label, (int32_t)s_ui.width);
     lv_obj_set_style_text_align(s_qr.ip_label, LV_TEXT_ALIGN_CENTER, 0);
@@ -137,7 +136,7 @@ esp_err_t system_ui_qr_show_locked(void)
 {
     ESP_RETURN_ON_ERROR(qr_ensure_created_locked(), SYSTEM_UI_TAG, "qr create failed");
 
-    const char *ip = s_ui.sta_ip[0] ? s_ui.sta_ip : QR_AP_FALLBACK_IP;
+    const char *ip = s_ui.sta_ip[0] ? s_ui.sta_ip : SYSTEM_UI_AP_FALLBACK_IP;
     char url[48];
     snprintf(url, sizeof(url), "http://%s/", ip);
 

@@ -41,6 +41,7 @@ extern "C" {
 #define SYSTEM_UI_LAUNCHER_MAX_TILES 16
 #define SYSTEM_UI_JOBS_MAX_ITEMS 8
 #define SYSTEM_UI_EVENT_QUEUE_LEN 12
+#define SYSTEM_UI_AP_FALLBACK_IP "192.168.4.1"
 
 #define SYSTEM_UI_JOB_TITLE_LEN SYSTEM_UI_TASK_TITLE_LEN
 #define SYSTEM_UI_JOB_STATUS_LEN SYSTEM_UI_TASK_STATUS_LEN
@@ -289,6 +290,7 @@ int system_ui_flip_style_from_disk(void);
 esp_err_t system_ui_flip_create_locked(lv_obj_t *parent, int style);
 void system_ui_flip_delete_locked(void);
 void system_ui_flip_tick_locked(void);
+void system_ui_flip_network_update_locked(void);
 esp_err_t system_ui_flip_set_theme(int index);
 int system_ui_flip_get_theme(void);
 esp_err_t system_ui_flip_next_theme(void);

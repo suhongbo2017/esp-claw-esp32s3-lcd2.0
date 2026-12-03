@@ -104,6 +104,7 @@ void system_ui_home_update_locked(void)
         lv_label_set_text(s_ui.status_label, status);
     }
     system_ui_home_update_clock_locked();
+    system_ui_flip_network_update_locked();
 }
 
 static esp_err_t system_ui_home_create_status_bar_locked(const system_ui_home_layout_t *layout)

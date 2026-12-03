@@ -4,7 +4,7 @@
 翻页钟 System UI、农历、AHT25 温湿度、多主题与按钮切换，以及在 Windows 上的完整编译烧录流程。
 
 > 上游仓库：<https://github.com/espressif/esp-claw>
-> 本机固件基线：`master` @ `50072775`
+> 上游基线：`master` @ `50072775`；本机定制：`b5635e58` + 后续 UI/网络提示修复（见 `git log`）
 > 完整开发时间线与历史 BUG 根因见 [`DEVLOG.md`](DEVLOG.md)
 
 ---
@@ -18,7 +18,7 @@
 | LCD | ST7789 SPI 320×240 | SCL=GPIO4, SDA(MOSI)=GPIO5, RESET=GPIO6, DC/A0=GPIO7, CS=GPIO15 | ✅ 正常 |
 | 背光 | LED 背光 | BL → GPIO16（PWM 可调光，开机 70%） | ✅ 正常 |
 | 温湿度 | AHT25（I2C, 0x38） | SDA=GPIO10, SCL=GPIO11（I2C port 1） | ✅ 正常 |
-| 人体感应 | HC-SR501 PIR | OUT=GPIO8（曾接入，UI 已移除，见 §7） | ⏸ 暂停使用 |
+| 人体感应 | HC-SR501 PIR | OUT=GPIO8（曾接入，UI 已移除，见 §8） | ⏸ 暂停使用 |
 | RGB 灯带 | WS2812 ×9 | DIN=GPIO9（3×3 排列） | ❌ 灯珠被过压烧毁，待更换 |
 | 板载 RGB | WS2812 | GPIO48（DevKitC-1 板载） | ✅ 可用 |
 | 主题按钮 | 轻触按键 | GPIO ↔ 按键 ↔ GND（内部上拉，按下低电平） | ⏳ 待接线，代码已就绪 |
@@ -35,6 +35,10 @@
 ## 2. 编译与烧录（Windows + ESP-IDF v6.0.2）
 
 环境：`C:\esp-idf-6.0.2`，Python env `idf6.0_py3.11_env`。
+
+> 本机依赖：需设置 `IDF_TOOLS_PATH=C:\Users\Administrator\.espressif`；venv 的 `Scripts` 目录缺少 `python3.dll` 时 psutil 加载失败（补齐该 DLL 即可）。系统级 `IDF_COMPONENT_STORAGE_URL=file:///G:/Espressif/registry;default` 已失效，命令行构建时需覆盖为 `https://components-file.espressif.com/`。
+>
+> 2026-12-03 备注：若 `dependencies.lock` 与 `lua_module_camera` 的可选依赖 `espressif/esp_video` 不一致，`idf.py reconfigure` 会重新求解并在 Kconfig 重试阶段失败；先执行 `idf.py update-dependencies`（配合公共 registry/storage）再构建。`patch_rules_ninja.py` 已兼容 `ccache ${LAUNCHER}${CODE_CHECK}` 形式。
 
 ### 2.1 首次准备
 
@@ -84,7 +88,7 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_16MB.csv"
 
 `ninja` 不会自动使用响应文件，因此每次 `idf.py reconfigure` 之后都要修补 `build/CMakeFiles/rules.ninja`：
 
-1. 删除 `ccache ` 前缀（`command = ccache ${LAUNCHER}` → `command = ${LAUNCHER}`）
+1. 删除 `ccache ` 前缀（`command = ccache ${LAUNCHER}${CODE_CHECK}...` → `command = ${LAUNCHER}${CODE_CHECK}...`）
 2. 把超长的 `$DEFINES $INCLUDES $FLAGS` 移入响应文件：
 
 ```python
@@ -107,7 +111,7 @@ cd build && ninja
 
 ### 2.4 关键改动：内存与任务栈配置
 
-在 `application/edge_agent/sdkconfig.defaults` 末尾追加了三条（重新生成 sdkconfig 后依然生效）：
+在 `application/edge_agent/sdkconfig.defaults` 末尾追加了以下配置（重新生成 sdkconfig 后依然生效）：
 
 ```
 # 不把代码/常量映射到 PSRAM：PSRAM 变成纯堆池，可用堆从 4.6 MB 提升到 7.0 MB
@@ -116,6 +120,9 @@ cd build && ninja
 # 任务栈只允许放在内部 RAM：任何写 Flash 的任务若栈在 PSRAM，
 # Flash 操作期间会触发 assert(esp_task_stack_is_sane_cache_disabled) 并重启
 # CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM is not set
+
+# 管理页二维码控件（qr_view.c 依赖）
+CONFIG_LV_USE_QRCODE=y
 ```
 
 **为什么必须禁用 PSRAM 任务栈**：Flash 写/擦除期间 Cache 关闭，PSRAM 不可访问。
@@ -134,12 +141,15 @@ python C:\esp-idf-6.0.2\components\esptool_py\esptool\esptool.py -p COM25 -b 921
   --flash_mode dio --flash_freq 80m --flash_size 16MB ^
   0x0 bootloader/bootloader.bin 0x9000 partition_table/partition-table.bin ^
   0x10000 ota_data_initial.bin 0x20000 edge_agent.bin ^
-  0xa20000 system.bin 0xcaa000 storage.bin
+  0x620000 system.bin 0x8aa000 storage.bin
 ```
 
+- **分区偏移以 `application/edge_agent/build/flash_args` 为准**（上述偏移与 `partitions_16MB.csv` 一致：ota_0 0x20000/6M、system 0x620000/2600K、storage 0x8aa000/7500K）
 - 只改应用层时可只烧 `0x20000 edge_agent.bin`，速度快很多
 - **烧 `storage.bin` 会清空 DATA 分区**（`/fatfs`），之后必须重新上传 §3 的运行时文件与字体
 - 硬复位（不重新烧录）：`esptool.py --chip esp32s3 -p COM25 run`
+
+> COM25 实测（2026-12-03）：由本提交后的干净构建烧录，含 `face4`、二维码、WiFi 图标状态与底部网络提示；具体版本戳见启动日志的 `ESP-Claw git version`。
 
 ---
 
@@ -149,9 +159,9 @@ python C:\esp-idf-6.0.2\components\esptool_py\esptool\esptool.py -p COM25 -b 921
 |---|---|---|
 | `static/ui_style.txt` | 主界面布局：`flip1`（单行六卡）/ `flip2`（大时分卡）/ `face4`（大数字 HH:MM + 右侧小秒，沿用经典钟的时间/日期区域）/ 其它值 = 经典大时钟 | 手动 / HTTP 上传 |
 | `static/ui_theme.txt` | 主题序号 `0..4` | 手写或按钮切换 |
-| `static/ui_button.txt` | 主题按钮 GPIO 号（如 `9`）；文件不存在 = 禁用按钮 | 手动 |
+| `static/ui_button.txt` | 主题按钮 GPIO 号（本机为 `21`）；文件不存在 = 禁用按钮 | 手动 |
 | `static/climate.txt` | `25.3,38.4`（温度, 湿度）由温湿度守护写入 | `climate_daemon.lua` |
-| `static/pir_state.txt` | `0`/`1` 人体感应状态（UI 当前不再显示） | `pir_daemon.lua` |
+| `static/pir_state.txt` | `0`/`1` 人体感应状态（UI 当前不再显示；**当前设备未部署**，见 §8） | `pir_daemon.lua` |
 | `fonts/NotoSansSC-Regular-sub.ttf` | **粗体 UI 字体**（DATA 优先于 /system 同名文件） | 手动上传 |
 | `router_rules/router_rules.json` | 路由规则，含开机自启脚本规则 | 手动 / `router --reload` |
 
@@ -181,15 +191,18 @@ wifi --status                                         # 查看 IP / 连接状态
 
 | 文件 | 职责 |
 |---|---|
-| `components/common/system_ui/src/flip_clock.c` | 翻页钟布局、主题表、翻页动画、信息区刷新（新增，~600 行） |
+| `components/common/system_ui/src/flip_clock.c` | `flip1`/`flip2` 布局、主题表、翻页动画、信息区刷新（新增） |
 | `components/common/system_ui/src/lunar_calc.c` | 公历→农历换算（1900–2100 数据表）+ 中文格式化（新增） |
 | `components/common/system_ui/src/chat_view.c` | 对话视图：白底黑字气泡消息流 + 时间戳 + 按钮翻页（新增） |
-| `components/common/system_ui/src/theme_button.c` | 硬件按钮：时钟界面切主题 / 对话界面翻页（新增） |
+| `components/common/system_ui/src/qr_view.c` | LAN 管理页二维码浮层：长按呼出、30 s 自动隐藏、STA IP/AP 回退（新增） |
+| `components/common/system_ui/src/theme_button.c` | 硬件按钮：短按切主题/对话翻页，长按 1 s 呼出二维码（新增） |
 | `components/claw_modules/claw_event_router/*` | 新增可选事件观察者钩子 `event_hook`（修改） |
-| `components/common/system_ui/src/home_screen.c` | 主页创建；按 `ui_style.txt` 分流到翻页钟或经典时钟（修改） |
+| `components/common/system_ui/src/home_screen.c` | 主页创建；按 `ui_style.txt` 分流 `flip1`/`flip2`/`face4`/经典时钟（修改） |
+| `components/common/system_ui/src/system_ui.c` | UI 事件任务新增 `QR_SHOW`/`QR_HIDE`，网络状态携带 STA IP（修改） |
 | `components/common/system_ui/src/font_assets.c` | 新增 20 px 小字号字体实例 `s_ui.small_font`（修改） |
-| `components/common/system_ui/include/system_ui.h` | 对外新增 `system_ui_theme_button_start()` / `system_ui_flip_next_theme()`（修改） |
-| `components/common/app_claw/app_claw.c` | UI 启动后拉起按钮任务；注册路由事件钩子把对话镜像到屏幕（修改） |
+| `components/common/system_ui/src/mem_monitor.c` | 每 60 s 打印内部 RAM/PSRAM 水位（新增） |
+| `components/common/system_ui/include/system_ui.h` | 对外新增 `system_ui_theme_button_start()` / `system_ui_flip_next_theme()` / `system_ui_qr_show()`（修改） |
+| `components/common/app_claw/app_claw.c` | UI 启动后拉起按钮与内存监控；注册路由钩子镜像对话；网络状态带 STA IP（修改） |
 
 ### 4.2 布局（320×240）
 
@@ -198,11 +211,17 @@ flip1（单行六卡）
   y  14.. 96   6 张卡片 42×80：HH : MM : SS（两组冒号点，水平居中）
   y 100..130   [ 年份 86 ][ 日期 80 ][ 星期 78 ][ WiFi图标 38 ]
   y 134..164   [ 农历 136 ][ 温度 86 ][ 湿度 66 ]
-  y 170..240   预留空白区（后续接入模块）
+  y 172..234   网络提示区（小字）：已连 STA 显示 IP；未连接显示 AP 配网方式
 
 flip2（大时分 + 小秒）
   HH:MM 卡片 50×76，秒卡 30×44 垂直居中，信息区相同
+
+face4（大数字 HH:MM + 小秒）
+  完全沿用经典钟的时间/日期布局与刷新定时器，仅在时钟行右侧补一个小号秒
+  （`small_font`，右对齐，RTC 无效时显示 `--`），不新增布局档位
 ```
+
+WiFi 图标：STA 已连接时为主题深色底 + 绿色图标；未连接时为深灰底 + 灰色图标并叠加斜杠。
 
 ### 4.3 翻页动画
 
@@ -264,9 +283,11 @@ IM / 本地 WebChat 消息
 
 | 当前界面 | 按下后 |
 |---|---|
+| 任意界面（长按 1 s） | 呼出 LAN 管理页二维码，30 s 无操作自动隐藏 |
 | 时钟 | 切换主题（`system_ui_flip_next_theme()`） |
 | 对话（未到底） | 向下翻一页（视口高 − 40 px，动画滚动），并重置 30 s 计时 |
 | 对话（到底） | 关闭对话，回到时钟 |
+| 二维码 | 关闭二维码，回到原界面 |
 
 **已知限制**：串口 CLI 的 `ask` 命令直接调用 core，不发布 `out_message` 事件，因此 CLI 对话不会弹出该视图；IM 与网页端聊天正常。
 
@@ -274,9 +295,10 @@ IM / 本地 WebChat 消息
 
 ### 4.6 按钮切换
 
-- 在 `/fatfs/static/ui_button.txt` 写入 GPIO 编号（如 `9`）后重启生效
+- 在 `/fatfs/static/ui_button.txt` 写入 GPIO 编号（本机为 `21`）后重启生效
 - 接线：GPIO ↔ 按键 ↔ GND，内部上拉，20 ms 轮询 + 3 次采样去抖
-- 按下 → `system_ui_flip_next_theme()`：写 `ui_theme.txt` → `system_ui_reload_home()` 立即重绘（无需重启）
+- 短按 → `system_ui_flip_next_theme()`：写 `ui_theme.txt` → `system_ui_reload_home()` 立即重绘（无需重启）；对话界面则翻页/关闭
+- 长按 1 s → `system_ui_qr_show()`：呼出管理页二维码；二维码可见时短按关闭
 
 ### 4.7 农历
 
@@ -304,6 +326,13 @@ python tools/font_subset/subset_font.py \
 - **字符集必须包含界面用到的所有字符**，例如 `°`、`廿`、`农历`、`星期`…，否则该字符会渲染成空白（本项目曾因缺 `°` 导致温度不显示）
 - 字号实例：`font`（24 px 正文）、`clock_font`（短边 22%，翻页数字）、`small_font`（短边 8.5%，信息区 ≈20 px）
 
+### 4.9 管理页二维码（`qr_view.c`）
+
+- 入口：长按按钮 1 s；全屏浮层画在 `lv_layer_top`（320×240 放不下内嵌二维码）
+- 内容：`http://<STA IP>/`；未连 STA 时回退 `192.168.4.1`，底部提示“先连热点再扫码”
+- 二维码 120×120，标题“扫码打开管理页”，下方显示当前 IP
+- 30 s 无操作自动隐藏；二维码可见时短按立即关闭；不改变时钟/对话状态
+
 ---
 
 ## 5. 设备端 Lua 脚本（`tools/device_scripts/`）
@@ -311,8 +340,8 @@ python tools/font_subset/subset_font.py \
 | 脚本 | 作用 | 部署路径 |
 |---|---|---|
 | `climate_daemon.lua` | AHT25 每 15 s 采样 → 写 `static/climate.txt`；I2C port 1，自动尝试 SDA/SCL 两种接线；连续失败 5 次自动重连总线 | `/fatfs/static/climate_daemon.lua` |
-| `pir_daemon.lua` | PIR 常驻守护：1.5 s 去抖、板载 RGB 灯指示、写 `pir_state.txt`、有人亮状态页无人还屏（当前开机不再自启） | `/fatfs/static/pir_daemon.lua` |
-| `pir_scope.lua` | 逻辑分析仪式滚动波形，用于观察 PIR 原始电平与假触发（调试工具） | `/fatfs/static/pir_scope.lua` |
+| `pir_daemon.lua` | PIR 常驻守护：1.5 s 去抖、板载 RGB 灯指示、写 `pir_state.txt`、有人亮状态页无人还屏（当前开机不再自启；**设备未部署**） | `/fatfs/static/pir_daemon.lua` |
+| `pir_scope.lua` | 逻辑分析仪式滚动波形，用于观察 PIR 原始电平与假触发（调试工具；**设备未部署**） | `/fatfs/static/pir_scope.lua` |
 | `router_rules.json` | 路由规则快照（含开机自启 `climate_daemon.lua`） | `/fatfs/router_rules/router_rules.json` |
 | `serial_cmd.py` / `readserial.py` 等 | 主机侧串口辅助：发 CLI 命令、抓日志 | 主机 |
 
@@ -409,8 +438,8 @@ mem: internal free=178775 largest=106496 min=178775 psram=7004936 total=7151680
 | WS2812 9 颗灯带 | 被未知电压电源击穿，LED1 死、LED2 数据接收半残，待更换新灯珠后重做 3×3 彩虹流光 |
 | PIR 假触发 | 5 V 由升压模块供电时存在纹波噪声（示波器可见周期脉冲）；软件 1.5 s 去抖已缓解，根治需换干净 5 V 或加 100 µF 电容。UI 已移除感应显示 |
 | 音频 | 未接 I2S 器件，开机日志的 `audio_dac/audio_adc` 报错可忽略 |
-| 底部空白区 | y≈170–240 预留，可接：通知滚动条、天气、3×3 LED 状态映射、系统负载等 |
-| 硬件按钮（GPIO21） | 主题切换/对话翻页双语义已实现；`ui_button.txt=21` 已配置；物理按键尚未焊接，仅用短接验证过主题切换 |
+| 底部空白区 | y≈172–234 已用于网络提示：已连接显示 IP，未连接显示 AP SSID 与 `192.168.4.1` 配网方式 |
+| 硬件按钮（GPIO21） | 短按切主题/对话翻页/关闭，长按 1 s 呼出管理页二维码；`ui_button.txt=21` 已配置；物理按键尚未焊接，仅用短接验证过主题切换，长按未实机验证 |
 | 农历节气/节日 | 仅实现年月日，节气与节日未做 |
 | 远程 OTA | **已放弃**：分区表移除了 ota_1，只有单 app 槽；升级请用 USB 烧录 |
 | 内部 RAM 碎片化 | 89 KB 剩余但最大连续块仅 31 KB；加 DMA/TLS 密集型功能前先看 `mem:` 日志 |
@@ -444,7 +473,7 @@ mem: internal free=178775 largest=106496 min=178775 psram=7004936 total=7151680
 # tools/device_scripts/patch_rules_ninja.py
 p = r"D:\PI\esp-claw\application\edge_agent\build\CMakeFiles\rules.ninja"
 s = open(p, encoding="utf-8").read()
-s = s.replace("command = ccache ${LAUNCHER}", "command = ${LAUNCHER}")
+s = s.replace("command = ccache ", "command = ")
 out = []
 for ln in s.split("\n"):
     if "$DEFINES $INCLUDES $FLAGS" in ln and "command = " in ln:

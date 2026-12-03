@@ -15,7 +15,7 @@ def main() -> int:
         return 1
 
     s = open(path, encoding="utf-8").read()
-    s = s.replace("command = ccache ${LAUNCHER}", "command = ${LAUNCHER}")
+    s = s.replace("command = ccache ", "command = ")
 
     out = []
     patched = 0
