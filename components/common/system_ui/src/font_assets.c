@@ -112,6 +112,16 @@ static esp_err_t system_ui_read_font_data(const char *font_path, uint8_t **out_d
     return system_ui_read_font_file(vfs_path, out_data, out_size);
 }
 
+static esp_err_t system_ui_read_system_font_data(const char *font_path, uint8_t **out_data, size_t *out_size)
+{
+    char vfs_path[SYSTEM_UI_PATH_MAX] = {0};
+
+    ESP_RETURN_ON_FALSE(out_data && out_size, ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "font output missing");
+    ESP_RETURN_ON_ERROR(system_ui_to_vfs_path(CLAW_PATH_SYSTEM, font_path, vfs_path, sizeof(vfs_path)),
+                        SYSTEM_UI_TAG, "resolve fallback font path failed");
+    return system_ui_read_font_file(vfs_path, out_data, out_size);
+}
+
 void system_ui_create_font_locked(const char *font_path, uint32_t font_size)
 {
 #if LV_USE_TINY_TTF
@@ -165,6 +175,39 @@ void system_ui_create_font_locked(const char *font_path, uint32_t font_size)
     if (!s_ui.small_font) {
         ESP_LOGW(SYSTEM_UI_TAG, "ui small font load failed: %s", s_ui.font_path);
     }
+
+    /* Optional system-only fallback for glyphs missing from the DATA font
+     * (e.g. 廿/浏). LVGL resolves missing glyphs through the fallback chain. */
+    uint8_t *fallback_data = NULL;
+    size_t fallback_size = 0;
+    if (system_ui_read_system_font_data(SYSTEM_UI_FALLBACK_FONT_PATH,
+                                       &fallback_data, &fallback_size) == ESP_OK) {
+        s_ui.fallback_font = lv_tiny_ttf_create_data_ex(fallback_data, fallback_size,
+                                                        font_size, LV_FONT_KERNING_NORMAL,
+                                                        LV_TINY_TTF_CACHE_GLYPH_CNT);
+        s_ui.fallback_clock_font = lv_tiny_ttf_create_data_ex(fallback_data, fallback_size,
+                                                              clock_font_size, LV_FONT_KERNING_NORMAL,
+                                                              LV_TINY_TTF_CACHE_GLYPH_CNT);
+        s_ui.fallback_small_font = lv_tiny_ttf_create_data_ex(fallback_data, fallback_size,
+                                                              small_font_size, LV_FONT_KERNING_NORMAL,
+                                                              LV_TINY_TTF_CACHE_GLYPH_CNT);
+        if (s_ui.font && s_ui.fallback_font) {
+            s_ui.font->fallback = s_ui.fallback_font;
+        }
+        if (s_ui.clock_font && s_ui.fallback_clock_font) {
+            s_ui.clock_font->fallback = s_ui.fallback_clock_font;
+        }
+        if (s_ui.small_font && s_ui.fallback_small_font) {
+            s_ui.small_font->fallback = s_ui.fallback_small_font;
+        }
+        s_ui.fallback_data = fallback_data;
+        s_ui.fallback_data_size = fallback_size;
+        ESP_LOGI(SYSTEM_UI_TAG, "ui fallback font loaded: %s, size=%lu",
+                 SYSTEM_UI_FALLBACK_FONT_PATH, (unsigned long)fallback_size);
+    } else {
+        ESP_LOGW(SYSTEM_UI_TAG, "ui fallback font missing: %s", SYSTEM_UI_FALLBACK_FONT_PATH);
+    }
+
     s_ui.font_data = font_data;
     s_ui.font_data_size = font_data_size;
     lv_obj_set_style_text_font(lv_layer_top(), s_ui.font, 0);
@@ -192,9 +235,24 @@ void system_ui_destroy_font_locked(void)
         lv_tiny_ttf_destroy(s_ui.font);
         s_ui.font = NULL;
     }
+    if (s_ui.fallback_small_font) {
+        lv_tiny_ttf_destroy(s_ui.fallback_small_font);
+        s_ui.fallback_small_font = NULL;
+    }
+    if (s_ui.fallback_clock_font) {
+        lv_tiny_ttf_destroy(s_ui.fallback_clock_font);
+        s_ui.fallback_clock_font = NULL;
+    }
+    if (s_ui.fallback_font) {
+        lv_tiny_ttf_destroy(s_ui.fallback_font);
+        s_ui.fallback_font = NULL;
+    }
 #endif
     free(s_ui.font_data);
     s_ui.font_data = NULL;
     s_ui.font_data_size = 0;
+    free(s_ui.fallback_data);
+    s_ui.fallback_data = NULL;
+    s_ui.fallback_data_size = 0;
     s_ui.font_path[0] = '\0';
 }

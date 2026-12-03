@@ -323,7 +323,9 @@ python tools/font_subset/subset_font.py \
   --output NotoSansSC-Bold-sym.ttf --drop-missing --verbose
 ```
 
-- **字符集必须包含界面用到的所有字符**，例如 `°`、`廿`、`农历`、`星期`…，否则该字符会渲染成空白（本项目曾因缺 `°` 导致温度不显示）
+- **字符集必须包含界面用到的所有字符**，例如 `°`、`廿`、`农历`、`星期`…，否则该字符会渲染成空白（本项目曾因缺 `°` 导致温度不显示、缺 `廿`/`浏` 导致农历与配网提示缺字）
+- `tools/font_subset/character.txt` 已补入 `廿浏卅`
+- 系统分区内新增 `fonts/NotoSansSC-fallback.ttf`（仅含 `廿浏卅`，约 1.9 KB）：DATA 字体缺字时由 LVGL fallback 链补齐，无需重传整个 DATA 字体
 - 字号实例：`font`（24 px 正文）、`clock_font`（短边 22%，翻页数字）、`small_font`（短边 8.5%，信息区 ≈20 px）
 
 ### 4.9 管理页二维码（`qr_view.c`）

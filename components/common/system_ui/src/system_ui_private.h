@@ -31,6 +31,7 @@ extern "C" {
 #define SYSTEM_UI_TASK_PRIO 5
 #define SYSTEM_UI_STOP_TIMEOUT_MS 5000
 #define SYSTEM_UI_DEFAULT_FONT_PATH "fonts/NotoSansSC-Regular-sub.ttf"
+#define SYSTEM_UI_FALLBACK_FONT_PATH "fonts/NotoSansSC-fallback.ttf"
 #define SYSTEM_UI_DEFAULT_FONT_SIZE 24
 #define SYSTEM_UI_CLOCK_FONT_SIZE 72
 #define SYSTEM_UI_PATH_MAX 256
@@ -231,8 +232,13 @@ typedef struct {
     lv_font_t *font;
     lv_font_t *clock_font;
     lv_font_t *small_font;
+    lv_font_t *fallback_font;
+    lv_font_t *fallback_clock_font;
+    lv_font_t *fallback_small_font;
     uint8_t *font_data;
     size_t font_data_size;
+    uint8_t *fallback_data;
+    size_t fallback_data_size;
     uint32_t width;
     uint32_t height;
     SemaphoreHandle_t callback_mutex;

@@ -347,6 +347,15 @@
 - **验证**：编译通过并烧录 COM25；串口日志依次出现 `flip net hint: Wi-Fi 未连接` 与 `flip net hint: 配网：连接 esp-claw-AEBBB5 / 浏览器打开 192.168.4.1`。STA 已连接时的 IP 提示分支未在无可用 AP 环境实机触发。
 - **遗留**：提示文字依赖 DATA 字体子集，新增字符（配网/连接/访问等）需确认字体覆盖。
 
+### L49 农历 `廿` / 配网 `浏` 缺字
+- **现象**：农历二十至廿九显示为空白；新配网提示中的“浏览器”同样缺字。
+- **根因**：设备 DATA 字体实际是 `NotoSansSC-Bold-l1.ttf`（1,146,328 字节），该子集不含 `廿`、`浏`；`tools/font_subset/character.txt` 也没有这两个字。
+- **处理**：
+  - 从完整 `NotoSansSC-Bold` 生成 1.9 KB 的 `fonts/NotoSansSC-fallback.ttf`（仅 `廿浏卅`），放入 SYSTEM 分区。
+  - `font_assets.c` 为正文/时钟/小字三套字体设置 LVGL `fallback` 链；DATA 字体缺字时自动回退。
+  - `character.txt` 补入 `廿浏卅`，避免后续系统字体再次缺字。
+- **验证**：启动日志出现 `ui fallback font loaded: fonts/NotoSansSC-fallback.ttf, size=1872`；渲染效果需目视确认。
+
 ---
 
 ## 阶段 9 · 文档与提交
