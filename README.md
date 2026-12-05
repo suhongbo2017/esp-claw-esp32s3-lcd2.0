@@ -168,6 +168,96 @@ You can find practical examples in our [documentation](https://esp-claw.com/en/t
 
 **IM**: ESP-Claw supports Telegram, QQ, Feishu, and WeChat, and can be extended further.
 
+## 硬件接线（本机配置）
+
+本机为 **ESP32-S3-DevKitC-1（N16R8：16 MB Flash + 8 MB Octal PSRAM）**，串口 `COM25`。以下引脚以当前板级配置和运行期文件为准。
+
+### 引脚总表
+
+| 功能 | 模块引脚 | ESP32-S3 | 说明 |
+|---|---|---|---|
+| ST7789 LCD | SCL / SCLK | **GPIO4** | SPI3 时钟，40 MHz |
+| | SDA / MOSI | **GPIO5** | SPI3 数据 |
+| | CS | **GPIO15** | 片选，低有效 |
+| | DC / A0 | **GPIO7** | 命令/数据选择 |
+| | RESET | **GPIO6** | 低电平复位 |
+| | BL | **GPIO16** | 背光，LEDC PWM 5 kHz，高电平点亮，默认 70% |
+| | VCC / GND | 3.3 V / GND | 逻辑与供电均为 3.3 V |
+| AHT25 温湿度 | SDA | **GPIO10** | I2C port 1，100 kHz，地址 `0x38` |
+| | SCL | **GPIO11** | |
+| | VCC / GND | 3.3 V / GND | 裸芯片需 4.7–10 kΩ 上拉到 3.3 V |
+| 主题按键 | 一端 | **GPIO21** | 内部上拉，按下为低 |
+| | 另一端 | GND | 轻触按键 |
+| HC-SR501 PIR | OUT | **GPIO8** | 3.3 V 逻辑，5 V 供电；当前暂停使用 |
+| WS2812 ×9 | DIN | **GPIO9** | 5 V 供电、共地；灯珠已损坏待更换 |
+| 板载 RGB | DIN | **GPIO48**（部分克隆为 GPIO38） | WS2812 单灯 |
+
+> 板级 YAML 中另有 `i2c_master`（port 0，SDA=2/SCL=3）、`i2s_audio_out`（PDM，GPIO9）和 `rmt_tx`（GPIO38，单颗板载灯，`led_strip` 为 `init_skip`）：前者用于摄像头 SCCB，AHT25 不使用；PDM 没有接音频器件、初始化跳过；外接 3×3 灯带按上表接 GPIO9。若在 GPIO9 上使用 WS2812，不要同时启用 PDM 音频。
+
+### 接线方法
+
+**ST7789（320×240，SPI）**
+
+```
+LCD VCC  -> 3.3V
+LCD GND  -> GND
+LCD SCL  -> GPIO4
+LCD SDA  -> GPIO5
+LCD CS   -> GPIO15
+LCD DC   -> GPIO7
+LCD RESET-> GPIO6
+LCD BL   -> GPIO16
+```
+
+**AHT25（I2C）**
+
+```
+AHT25 VDD -> 3.3V
+AHT25 GND -> GND
+AHT25 SDA -> GPIO10
+AHT25 SCL -> GPIO11
+```
+
+**按键**
+
+```
+GPIO21 —— 轻触按键 —— GND
+```
+
+**PIR（当前暂停）**
+
+```
+HC-SR501 VCC -> 5V
+HC-SR501 GND -> GND（与 ESP32 共地）
+HC-SR501 OUT -> GPIO8
+```
+
+**WS2812（当前未使用）**
+
+```
+灯带 5V  -> 5V（独立足量电源）
+灯带 GND -> GND（与 ESP32 共地）
+灯带 DIN -> GPIO9
+```
+
+### 原理说明
+
+1. **LCD（SPI）**：ST7789 采用 4 线 SPI。`CS` 选中器件，`DC` 区分命令/数据，`RESET` 复位，`BL` 由 LEDC 输出 PWM 调光。固件按 `320×240`、RGB565、SPI mode 0、40 MHz 配置，并通过 `swap_xy` + `mirror_y` 适配横屏；显示数据由 DMA 搬运，降低 CPU 占用。
+2. **AHT25（I2C）**：I2C 为开漏总线，SDA/SCL 必须上拉。AHT25 地址 `0x38`，发送 `0xAC 0x33 0x00` 触发测量，延时约 90 ms 后读 7 字节：状态 + 20 bit 湿度 + 20 bit 温度。`climate_daemon.lua` 每 15 s 采样一次，写入 `/fatfs/static/climate.txt`，System UI 读取后显示；总线连续失败会重新初始化，并尝试 `(SDA,SCL)=(10,11)` 与 `(11,10)` 两种接法。
+3. **按键**：GPIO 配置为内部上拉输入，按键另一端接地，因此按下读到低电平。固件 20 ms 轮询、连续 3 次采样去抖；短按切换表盘主题/对话翻页，长按 1 s 呼出管理页二维码。GPIO 号来自 `/fatfs/static/ui_button.txt`（当前为 `21`），文件不存在则禁用。
+4. **PIR（HC-SR501）**：OUT 为 3.3 V 数字电平，固件按数字输入读取；模块需要约 30–60 s 预热，跳线选 **H（可重复触发）**。5 V 电源纹波会造成周期性假触发，软件用 1.5 s 持续确认去抖，根治需干净 5 V 或 VCC-GND 并 100 µF 电容。
+5. **WS2812**：单线归零码协议（约 800 kHz，GRB 顺序），通常由 RMT 外设发送。5 V 供电时 3.3 V 数据高电平处于临界，建议加电平转换（或串联二极管降压供电）；9 颗全白约 540 mA，必须独立 5 V 供电并共地，电源入口并 100 µF 电容。
+6. **供电与共地**：所有外接模块必须与 ESP32 **共地**，否则 GPIO 电平没有参考。LCD、AHT25 用 3.3 V；PIR、WS2812 用 5 V。接任何外设前先用万用表确认电压与极性；WS2812 曾因未知电压电源整条损坏。
+
+### 相关配置位置
+
+| 内容 | 文件 |
+|---|---|
+| LCD / 背光 / SPI / RMT / I2C0 | `application/edge_agent/boards/espressif/esp32_S3_DevKitC_1_N32R16V_breadboard/board_devices.yaml`、`board_peripherals.yaml` |
+| AHT25 引脚与采样 | `tools/device_scripts/climate_daemon.lua` |
+| 按键 GPIO | `/fatfs/static/ui_button.txt`（设备端），模板见 `tools/device_scripts/ui_button.txt` |
+| PIR 引脚与去抖 | `tools/device_scripts/pir_daemon.lua` |
+
 ## Development Plan
 
 ESP-Claw is still under active development. Feel free to open an issue to report problems or request features. You can also share your ideas through our [online survey (in Chinese)](https://fcn5wbhnyubf.feishu.cn/share/base/form/shrcndYcjbGFY1ymttTSyYoGIPh).

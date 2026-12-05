@@ -168,6 +168,8 @@ ESP-Claw 目前已适配基于 ESP32-S3、ESP32-P4、ESP32-C5、ESP32-S31 的多
 
 **IM**: ESP-Claw 支持 Telegram、QQ、飞书、微信四大聊天软件，并可扩展。
 
+> 📌 本机硬件引脚与接线说明（中文）见 [README.md 的「硬件接线（本机配置）」](./README.md#硬件接线本机配置)。
+
 ## 🔧开发计划
 
 ESP-Claw 目前仍处于活跃开发阶段，欢迎向我们提交 Issue 反馈问题或提交 Feature 请求。也可以通过[在线问卷](https://fcn5wbhnyubf.feishu.cn/share/base/form/shrcndYcjbGFY1ymttTSyYoGIPh)告诉我们你的想法。
