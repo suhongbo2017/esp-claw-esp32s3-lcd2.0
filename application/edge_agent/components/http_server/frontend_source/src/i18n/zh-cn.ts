@@ -131,6 +131,10 @@ export const zhCn: Dict = {
   dialSaving: '保存中…',
   dialSaved: '表盘已保存，重启设备后生效。',
   dialPending: '尚未应用',
+  sectionFirmware: '固件烧录',
+  firmwareHint:
+    '需电脑 USB + 桌面 Chrome/Edge；烧录页必须 HTTPS。升级固件保留 DATA，完整安装会清空 DATA。',
+  firmwareOpen: '打开网页烧录',
   sysInfoWifi: 'Wi-Fi',
   sysInfoIp: 'IP 地址',
   sysInfoMode: 'Wi-Fi 模式',

@@ -1,6 +1,7 @@
 import { createSignal, onMount, Show, type Component } from 'solid-js';
 import { t } from '../i18n';
 import { fetchFileContent, saveFileContent } from '../api/client';
+import { FLASHER_PAGE_URL } from '../constants/externalLinks';
 import { TabShell } from '../components/layout/TabShell';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StaticConfigBlock } from '../components/ui/ConfigBlocks';
@@ -154,6 +155,23 @@ export const StatusPage: Component<{ onRestartRequest: () => void }> = (props) =
                   {t('dialPending') as string}
                 </span>
               </Show>
+            </div>
+          </div>
+        </StaticConfigBlock>
+        <StaticConfigBlock title={t('sectionFirmware') as string}>
+          <div class="grid gap-3 sm:grid-cols-2 pt-2 sm:items-center">
+            <p class="text-[0.82rem] leading-relaxed text-[var(--color-text-secondary)]">
+              {t('firmwareHint') as string}
+            </p>
+            <div class="sm:justify-self-end">
+              <Button
+                size="sm"
+                onClick={() =>
+                  window.open(FLASHER_PAGE_URL, '_blank', 'noopener,noreferrer')
+                }
+              >
+                {t('firmwareOpen') as string}
+              </Button>
             </div>
           </div>
         </StaticConfigBlock>

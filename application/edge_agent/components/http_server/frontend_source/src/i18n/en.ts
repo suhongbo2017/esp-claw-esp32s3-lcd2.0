@@ -130,6 +130,10 @@ export const en = {
   dialSaving: 'Saving…',
   dialSaved: 'Clock face saved. Restart the device to apply.',
   dialPending: 'Not applied yet',
+  sectionFirmware: 'Firmware',
+  firmwareHint:
+    'Flash over USB from desktop Chrome/Edge. The installer page requires HTTPS. Upgrade keeps DATA; full install wipes it.',
+  firmwareOpen: 'Open Web Flasher',
   sysInfoWifi: 'Wi-Fi',
   sysInfoIp: 'IP Address',
   sysInfoMode: 'Wi-Fi Mode',

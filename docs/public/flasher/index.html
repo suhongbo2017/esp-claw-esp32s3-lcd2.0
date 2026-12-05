@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0b0d" />
+  <title>ESP-Claw 网页烧录</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.4.0/dist/web/install-button.js?module"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0b0d;
+      --card: #141417;
+      --line: #2a2a30;
+      --text: #f2f2f4;
+      --muted: #9a9aa3;
+      --accent: #e8362d;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(1200px 600px at 50% -10%, rgba(232, 54, 45, 0.12), transparent 60%), var(--bg);
+      color: var(--text);
+      font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", sans-serif;
+      display: flex;
+      justify-content: center;
+      padding: 48px 20px;
+    }
+    main { width: min(720px, 100%); }
+    h1 { margin: 0 0 8px; font-size: 1.8rem; letter-spacing: -0.02em; }
+    .lead { margin: 0 0 24px; color: var(--muted); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 22px;
+      margin-bottom: 16px;
+    }
+    .meta { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-bottom: 18px; color: var(--muted); font-size: 0.85rem; }
+    .meta strong { color: var(--text); font-weight: 600; }
+    .browser-note {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-bottom: 18px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+    .browser-note.ok { border-color: rgba(52, 211, 153, 0.35); color: var(--ok); }
+    .browser-note.ok .dot { background: var(--ok); }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    esp-web-install-button button {
+      appearance: none;
+      border: 0;
+      border-radius: 9px;
+      padding: 11px 18px;
+      font: inherit;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      cursor: pointer;
+    }
+    esp-web-install-button button[slot="unsupported"],
+    esp-web-install-button button[slot="not-allowed"] {
+      background: transparent;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      cursor: not-allowed;
+      font-weight: 500;
+    }
+    .secondary button {
+      background: transparent !important;
+      border: 1px solid var(--line) !important;
+      color: var(--text) !important;
+    }
+    .note { margin: 0; color: var(--muted); font-size: 0.82rem; }
+    .note strong { color: var(--text); }
+    code { background: rgba(255,255,255,0.06); padding: 1px 5px; border-radius: 4px; }
+    ol { margin: 12px 0 0; padding-left: 20px; color: var(--muted); }
+    ol li { margin: 6px 0; }
+    a { color: var(--text); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>ESP-Claw 网页烧录</h1>
+  <p class="lead">用桌面版 Chrome / Edge 和 USB 数据线，在浏览器里给 ESP32-S3 烧录本机固件。</p>
+
+  <div class="card">
+    <div class="meta">
+      <span>目标芯片 <strong>ESP32-S3</strong></span>
+      <span>Flash <strong>16 MB</strong></span>
+      <span>版本 <strong id="version">读取中…</strong></span>
+    </div>
+
+    <div class="browser-note" id="browser-note">
+      <span class="dot"></span>
+      <span id="browser-message">正在检查 Web Serial…</span>
+    </div>
+
+    <div class="actions">
+      <esp-web-install-button manifest="manifest.json">
+        <button slot="activate">升级固件（保留 DATA）</button>
+        <button slot="unsupported">此浏览器不支持 Web Serial</button>
+        <button slot="not-allowed">需要 HTTPS 页面</button>
+      </esp-web-install-button>
+      <span class="secondary">
+        <esp-web-install-button manifest="manifest-full.json">
+          <button slot="activate">完整安装（覆盖 DATA）</button>
+          <button slot="unsupported">此浏览器不支持 Web Serial</button>
+          <button slot="not-allowed">需要 HTTPS 页面</button>
+        </esp-web-install-button>
+      </span>
+    </div>
+
+    <ol>
+      <li>关闭串口监视器 / <code>idf.py monitor</code>，用 USB 数据线连接开发板。</li>
+      <li>点击按钮，在弹窗中选择 USB 串口。设备会短暂进入下载模式。</li>
+      <li>等待写入与校验完成，按一次 RESET。首次启动约 10–20 s。</li>
+    </ol>
+  </div>
+
+  <div class="card">
+    <p class="note">
+      <strong>升级固件</strong>只写 bootloader / 分区表 / 应用 / system，不清除 DATA（WiFi 配置、会话、字体、脚本）。
+      <strong>完整安装</strong>会额外写入 storage，清空 DATA，适合新芯片或恢复出厂。
+      Web Serial 只能在 <strong>HTTPS</strong> 或 localhost 页面使用；本页通过 HTTPS 提供。
+    </p>
+  </div>
+</main>
+<script>
+  const note = document.getElementById('browser-note');
+  const message = document.getElementById('browser-message');
+  const supported = 'serial' in navigator && window.isSecureContext;
+  note.classList.toggle('ok', supported);
+  message.textContent = supported
+    ? 'Web Serial 可用，可以开始烧录'
+    : '此页面需要 HTTPS 且浏览器支持 Web Serial；请使用桌面 Chrome / Edge';
+
+  fetch('firmware/version.txt', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.text() : ''))
+    .then((v) => { if (v.trim()) document.getElementById('version').textContent = v.trim(); })
+    .catch(() => { document.getElementById('version').textContent = 'dev'; });
+</script>
+</body>
+</html>
