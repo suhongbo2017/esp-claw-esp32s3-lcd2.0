@@ -13,6 +13,7 @@
 #include "driver/gpio.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 /* Rotary encoder (incremental, A/B quadrature).
  *
@@ -28,7 +29,7 @@
  */
 
 #define ENCODER_FILE_REL "static/ui_encoder.txt"
-#define ENCODER_POLL_MS 1
+#define ENCODER_SAMPLE_US 1000
 #define ENCODER_STEPS_PER_DETENT 4
 
 typedef struct {
@@ -39,7 +40,11 @@ typedef struct {
 } encoder_config_t;
 
 static TaskHandle_t s_encoder_task;
+static QueueHandle_t s_encoder_queue;
+static esp_timer_handle_t s_encoder_timer;
 static encoder_config_t s_encoder_cfg;
+static int s_encoder_prev;
+static int s_encoder_accumulator;
 
 /* Quadrature transition table indexed by (previous << 2) | current. */
 static const int8_t s_quad_step[16] = {
@@ -110,31 +115,41 @@ static void encoder_apply_step(int direction)
     }
 }
 
+static void encoder_sample_cb(void *arg)
+{
+    (void)arg;
+    int current = (gpio_get_level(s_encoder_cfg.pin_a) << 1) | gpio_get_level(s_encoder_cfg.pin_b);
+    if (current == s_encoder_prev) {
+        return;
+    }
+
+    int step = s_quad_step[(s_encoder_prev << 2) | current];
+    s_encoder_prev = current;
+    if (s_encoder_cfg.invert) {
+        step = -step;
+    }
+    s_encoder_accumulator += step;
+
+    int8_t direction = 0;
+    while (s_encoder_accumulator >= ENCODER_STEPS_PER_DETENT) {
+        s_encoder_accumulator -= ENCODER_STEPS_PER_DETENT;
+        direction = 1;
+        (void)xQueueSend(s_encoder_queue, &direction, 0);
+    }
+    while (s_encoder_accumulator <= -ENCODER_STEPS_PER_DETENT) {
+        s_encoder_accumulator += ENCODER_STEPS_PER_DETENT;
+        direction = -1;
+        (void)xQueueSend(s_encoder_queue, &direction, 0);
+    }
+}
+
 static void encoder_task(void *arg)
 {
     (void)arg;
-    int prev = (gpio_get_level(s_encoder_cfg.pin_a) << 1) | gpio_get_level(s_encoder_cfg.pin_b);
-    int accumulator = 0;
+    int8_t direction = 0;
 
-    while (true) {
-        int current = (gpio_get_level(s_encoder_cfg.pin_a) << 1) | gpio_get_level(s_encoder_cfg.pin_b);
-        if (current != prev) {
-            int step = s_quad_step[(prev << 2) | current];
-            prev = current;
-            if (s_encoder_cfg.invert) {
-                step = -step;
-            }
-            accumulator += step;
-            while (accumulator >= ENCODER_STEPS_PER_DETENT) {
-                accumulator -= ENCODER_STEPS_PER_DETENT;
-                encoder_apply_step(1);
-            }
-            while (accumulator <= -ENCODER_STEPS_PER_DETENT) {
-                accumulator += ENCODER_STEPS_PER_DETENT;
-                encoder_apply_step(-1);
-            }
-        }
-        vTaskDelay(pdMS_TO_TICKS(ENCODER_POLL_MS));
+    while (xQueueReceive(s_encoder_queue, &direction, portMAX_DELAY) == pdTRUE) {
+        encoder_apply_step(direction);
     }
 }
 
@@ -162,11 +177,31 @@ esp_err_t system_ui_encoder_start(void)
     ESP_RETURN_ON_ERROR(gpio_config(&cfg), SYSTEM_UI_TAG, "encoder gpio config failed");
 
     s_encoder_cfg.style = system_ui_flip_style_from_disk();
+    s_encoder_prev = (gpio_get_level(s_encoder_cfg.pin_a) << 1) | gpio_get_level(s_encoder_cfg.pin_b);
+    s_encoder_accumulator = 0;
+
+    s_encoder_queue = xQueueCreate(8, sizeof(int8_t));
+    ESP_RETURN_ON_FALSE(s_encoder_queue, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "encoder queue failed");
+
+    const esp_timer_create_args_t timer_args = {
+        .callback = encoder_sample_cb,
+        .name = "ui_encoder",
+    };
+    ESP_RETURN_ON_ERROR(esp_timer_create(&timer_args, &s_encoder_timer), SYSTEM_UI_TAG,
+                        "encoder timer create failed");
+    ESP_RETURN_ON_ERROR(esp_timer_start_periodic(s_encoder_timer, ENCODER_SAMPLE_US), SYSTEM_UI_TAG,
+                        "encoder timer start failed");
+
     ESP_LOGI(SYSTEM_UI_TAG, "encoder on GPIO%d/GPIO%d%s",
              s_encoder_cfg.pin_a, s_encoder_cfg.pin_b, s_encoder_cfg.invert ? " (inverted)" : "");
 
     if (xTaskCreate(encoder_task, "ui_encoder", 3072, NULL, 4, &s_encoder_task) != pdPASS) {
         s_encoder_task = NULL;
+        esp_timer_stop(s_encoder_timer);
+        esp_timer_delete(s_encoder_timer);
+        s_encoder_timer = NULL;
+        vQueueDelete(s_encoder_queue);
+        s_encoder_queue = NULL;
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
