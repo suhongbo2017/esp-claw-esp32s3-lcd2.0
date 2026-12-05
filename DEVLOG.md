@@ -364,6 +364,15 @@
   - 重新构建并提交 `dist/index.html.gz`，固件重新嵌入前端资源。
 - **验证**：`pnpm typecheck` / `pnpm build` 通过；浏览器实测：选择 `flip1` → 应用后 `/files/static/ui_style.txt` 变为 `flip1` 且出现重启确认框；取消后恢复 `face4`，文件同步恢复。
 
+### L51 网页烧录（HTTPS + Web Serial）
+- **动机**：希望在页面上完成 USB 烧录，交互参考 NWatch 的 `esp-web-install-button` 安装页。
+- **约束**：Web Serial 只在安全上下文可用；设备管理页是 `http://<IP>`，Chrome/Edge 不提供 `navigator.serial`。
+- **实现**：
+  - `docs/public/flasher/`：ESP Web Tools 10.4.0 安装页，两个 manifest——升级（保留 DATA）与完整安装（写 storage）。
+  - `tools/web_flasher/package.py`：从 `application/edge_agent/build/` 复制 6 个镜像到 `docs/public/flasher/firmware/`，写入 `git describe` 版本。
+  - 管理页 `系统状态 → 固件烧录` 增加入口，打开 `FLASHER_PAGE_URL`（默认 `https://esp-claw.com/flasher/`）。
+- **验证**：localhost 页面（secure context）实测 Web Serial 可用、两个按钮与 manifest 均 200、自定义元素已注册；未接设备，未执行真实写入。
+
 ---
 
 ## 阶段 9 · 文档与提交

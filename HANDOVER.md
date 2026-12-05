@@ -151,6 +151,22 @@ python C:\esp-idf-6.0.2\components\esptool_py\esptool\esptool.py -p COM25 -b 921
 
 > COM25 实测（2026-12-03）：由 `31fdfcd1` 的干净构建烧录，含 `face4`、二维码、WiFi 图标状态、底部网络提示与字体 fallback；版本戳见启动日志 `ESP-Claw git version`。
 
+### 2.6 网页烧录（USB / HTTPS）
+
+设备管理页是 HTTP，浏览器不允许 Web Serial，因此烧录页单独放在 HTTPS：
+
+```bash
+# 1) 构建固件（见 §2.3 / §2.4）
+# 2) 打包烧录镜像 + 版本
+python tools/web_flasher/package.py
+# 3) 部署 docs 站点（HTTPS），打开 https://<docs-site>/flasher/
+```
+
+- 镜像写入 `docs/public/flasher/firmware/`（gitignore），manifest 同时写入版本；部署 docs 前必须重新执行打包脚本。
+- **升级固件**：bootloader + 分区表 + ota_data + app + system，保留 DATA。
+- **完整安装**：额外写 `storage.bin`，清空 DATA（适合新芯片/恢复出厂）。
+- 管理页入口：`系统状态 → 固件烧录 → 打开网页烧录`，地址常量在 `frontend_source/src/constants/externalLinks.ts` 的 `FLASHER_PAGE_URL`。
+
 ---
 
 ## 3. 设备运行时文件（DATA 分区 `/fatfs`）
