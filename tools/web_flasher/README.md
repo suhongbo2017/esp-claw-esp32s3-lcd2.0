@@ -30,7 +30,7 @@ The script copies from `application/edge_agent/build/`:
 | system.bin | 0x620000 |
 | storage.bin | 0x8aa000 (full install only) |
 
-It also stamps `manifest*.json` and `firmware/version.txt` with `git describe`.
+It also stamps `firmware/version.txt` with `git describe`; the page displays it.
 
 ## Deploy
 

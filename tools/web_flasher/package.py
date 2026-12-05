@@ -13,7 +13,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -67,12 +66,6 @@ def main() -> int:
         print(f"{dst:26} {size:>9,} bytes")
 
     version = git_version()
-    for name in ("manifest.json", "manifest-full.json"):
-        path = args.out_dir / name
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-        manifest["version"] = version
-        path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
     (firmware_dir / "version.txt").write_text(version + "\n", encoding="utf-8")
     print("Version:", version)
     print("Flasher ready:", args.out_dir)
