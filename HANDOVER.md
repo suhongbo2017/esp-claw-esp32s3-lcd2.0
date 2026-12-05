@@ -309,14 +309,19 @@ IM / 本地 WebChat 消息
 
 **已知限制**：串口 CLI 的 `ask` 命令直接调用 core，不发布 `out_message` 事件，因此 CLI 对话不会弹出该视图；IM 与网页端聊天正常。
 
-**线程模型**：按钮任务与路由钩子都不直接操作 LVGL，统一通过 `system_ui_post_work_event()`（`CHAT_USER` / `CHAT_REPLY` / `CHAT_PAGE`）投递到 UI 事件任务；文本用堆内存传参，由 UI 任务释放。
+**线程模型**：按钮/拨轮任务与路由钩子都不直接操作 LVGL，统一通过 `system_ui_post_work_event()`（`CHAT_USER` / `CHAT_REPLY` / `CHAT_PAGE` / `CHAT_PAGE_UP`）投递到 UI 事件任务；文本用堆内存传参，由 UI 任务释放。
 
-### 4.6 按钮切换
+### 4.6 按钮与拨轮
 
 - 在 `/fatfs/static/ui_button.txt` 写入 GPIO 编号（本机为 `21`）后重启生效
 - 接线：GPIO ↔ 按键 ↔ GND，内部上拉，20 ms 轮询 + 3 次采样去抖
 - 短按 → `system_ui_flip_next_theme()`：写 `ui_theme.txt` → `system_ui_reload_home()` 立即重绘（无需重启）；对话界面则翻页/关闭
 - 长按 1 s → `system_ui_qr_show()`：呼出管理页二维码；二维码可见时短按关闭
+- 拨轮（增量编码器）：默认 A=`GPIO12`、B=`GPIO13`，公共端 GND；`/fatfs/static/ui_encoder.txt` 可写成 `A B [1]` 覆盖引脚，第三位 `1` 反向
+  - 1 ms 采样正交状态机，4 个边沿 = 1 个机械档位
+  - `flip1`/`flip2` 时钟：上拨上一主题、下拨下一主题；`face4`/经典时钟忽略
+  - 对话：上拨向上翻页、下拨向下翻页；二维码界面忽略
+  - 拨轮按压键与轻触按键并联到 `GPIO21`，沿用短按/长按语义
 
 ### 4.7 农历
 

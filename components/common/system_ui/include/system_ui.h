@@ -41,6 +41,7 @@ esp_err_t system_ui_flip_next_theme(void);
 esp_err_t system_ui_chat_add_user(const char *text);
 esp_err_t system_ui_chat_add_reply(const char *text);
 esp_err_t system_ui_chat_page_down(void);
+esp_err_t system_ui_chat_page_up(void);
 /* Show the LAN management page QR code (auto hides after 30 s). */
 esp_err_t system_ui_qr_show(void);
 void system_ui_qr_hide(void);

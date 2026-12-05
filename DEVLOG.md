@@ -373,6 +373,17 @@
   - 管理页 `系统状态 → 固件烧录` 增加入口，打开 `FLASHER_PAGE_URL`（默认 `https://esp-claw.com/flasher/`）。
 - **验证**：localhost 页面（secure context）实测 Web Serial 可用、两个按钮与 manifest 均 200、自定义元素已注册；未接设备，未执行真实写入。
 
+### L52 拨轮编码器（GPIO12/13 + 合并按压）
+- **动机**：用增量拨轮替代“只能向下翻页”的单键交互，提供双向导航。
+- **接线**：A=GPIO12、B=GPIO13、C=GND；SW 与旧轻触按键并联到 GPIO21。
+- **实现**：
+  - 新增 `system_ui_encoder.c`：1 ms 采样 A/B 正交状态机，4 边沿累计为 1 档；内部上拉；默认 12/13，可用 `/fatfs/static/ui_encoder.txt`（`A B [1]`）覆盖或反向。
+  - `system_ui_flip_prev_theme()`：写 `ui_theme.txt` 并重载主页。
+  - 新增 `SYSTEM_UI_WORK_EVENT_CHAT_PAGE_UP` 与 `system_ui_chat_page_up_locked()`，对话支持双向翻页。
+  - `app_claw_ui_start()` 启动编码器任务；按压仍由原 `theme_button` 任务处理。
+- **语义**：flip1/flip2 上拨上一主题、下拨下一主题；对话上拨上翻、下拨下翻；二维码忽略；face4/经典时钟忽略。
+- **验证**：编译通过；实机旋转/按压需接上设备后确认方向，必要时写 `12 13 1` 反向。
+
 ---
 
 ## 阶段 9 · 文档与提交

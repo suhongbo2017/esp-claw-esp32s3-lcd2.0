@@ -141,6 +141,8 @@ static void system_ui_handle_chat_event(const system_ui_work_event_t *event)
             system_ui_chat_add_user_locked(event->chat.text);
         } else if (event->type == SYSTEM_UI_WORK_EVENT_CHAT_PAGE) {
             (void)system_ui_chat_page_down_locked();
+        } else if (event->type == SYSTEM_UI_WORK_EVENT_CHAT_PAGE_UP) {
+            (void)system_ui_chat_page_up_locked();
         } else {
             system_ui_chat_add_reply_locked(event->chat.text);
         }
@@ -220,6 +222,7 @@ static void system_ui_event_task(void *arg)
         case SYSTEM_UI_WORK_EVENT_CHAT_USER:
         case SYSTEM_UI_WORK_EVENT_CHAT_REPLY:
         case SYSTEM_UI_WORK_EVENT_CHAT_PAGE:
+        case SYSTEM_UI_WORK_EVENT_CHAT_PAGE_UP:
             system_ui_handle_chat_event(&event);
             break;
         case SYSTEM_UI_WORK_EVENT_STOP:
@@ -616,6 +619,16 @@ esp_err_t system_ui_chat_page_down(void)
     ESP_RETURN_ON_FALSE(s_ui.started, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "runtime not started");
     system_ui_work_event_t event = {
         .type = SYSTEM_UI_WORK_EVENT_CHAT_PAGE,
+        .generation = s_ui.generation,
+    };
+    return system_ui_post_work_event(&event, 0);
+}
+
+esp_err_t system_ui_chat_page_up(void)
+{
+    ESP_RETURN_ON_FALSE(s_ui.started, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "runtime not started");
+    system_ui_work_event_t event = {
+        .type = SYSTEM_UI_WORK_EVENT_CHAT_PAGE_UP,
         .generation = s_ui.generation,
     };
     return system_ui_post_work_event(&event, 0);

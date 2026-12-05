@@ -141,6 +141,7 @@ typedef enum {
     SYSTEM_UI_WORK_EVENT_CHAT_USER,
     SYSTEM_UI_WORK_EVENT_CHAT_REPLY,
     SYSTEM_UI_WORK_EVENT_CHAT_PAGE,
+    SYSTEM_UI_WORK_EVENT_CHAT_PAGE_UP,
     SYSTEM_UI_WORK_EVENT_QR_SHOW,
     SYSTEM_UI_WORK_EVENT_QR_HIDE,
 } system_ui_work_event_type_t;
@@ -300,6 +301,8 @@ void system_ui_flip_network_update_locked(void);
 esp_err_t system_ui_flip_set_theme(int index);
 int system_ui_flip_get_theme(void);
 esp_err_t system_ui_flip_next_theme(void);
+esp_err_t system_ui_flip_prev_theme(void);
+esp_err_t system_ui_encoder_start(void);
 
 /* Optional theme-switch button (enabled by CLAW_PATH_DATA/static/ui_button.txt). */
 esp_err_t system_ui_theme_button_start(void);
@@ -310,6 +313,7 @@ void system_ui_chat_add_user_locked(const char *text);
 void system_ui_chat_add_reply_locked(const char *text);
 void system_ui_chat_hide_locked(void);
 bool system_ui_chat_page_down_locked(void);
+bool system_ui_chat_page_up_locked(void);
 bool system_ui_chat_is_visible(void);
 
 /* QR view: LAN management page link for phone scanning. */

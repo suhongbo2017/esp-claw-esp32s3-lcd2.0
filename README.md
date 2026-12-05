@@ -186,8 +186,11 @@ You can find practical examples in our [documentation](https://esp-claw.com/en/t
 | AHT25 温湿度 | SDA | **GPIO10** | I2C port 1，100 kHz，地址 `0x38` |
 | | SCL | **GPIO11** | |
 | | VCC / GND | 3.3 V / GND | 裸芯片需 4.7–10 kΩ 上拉到 3.3 V |
-| 主题按键 | 一端 | **GPIO21** | 内部上拉，按下为低 |
-| | 另一端 | GND | 轻触按键 |
+| 主题按键 | 一端 | **GPIO21** | 内部上拉，按下为低；拨轮按压键并联到此脚 |
+| | 另一端 | GND | 轻触按键 / 拨轮 SW |
+| 拨轮编码器 | A | **GPIO12** | 内部上拉，正交 A 相 |
+| | B | **GPIO13** | 内部上拉，正交 B 相 |
+| | C / GND | GND | 公共端 |
 | HC-SR501 PIR | OUT | **GPIO8** | 3.3 V 逻辑，5 V 供电；当前暂停使用 |
 | WS2812 ×9 | DIN | **GPIO9** | 5 V 供电、共地；灯珠已损坏待更换 |
 | 板载 RGB | DIN | **GPIO48**（部分克隆为 GPIO38） | WS2812 单灯 |
@@ -222,6 +225,17 @@ AHT25 SCL -> GPIO11
 
 ```
 GPIO21 —— 轻触按键 —— GND
+GPIO21 —— 拨轮 SW  —— GND
+```
+
+**拨轮编码器（增量式）**
+
+```
+拨轮 VCC（若模块带） -> 3.3V
+拨轮 GND / C         -> GND
+拨轮 A               -> GPIO12
+拨轮 B               -> GPIO13
+拨轮 SW              -> GPIO21（与轻触按键并联）
 ```
 
 **PIR（当前暂停）**
@@ -245,9 +259,10 @@ HC-SR501 OUT -> GPIO8
 1. **LCD（SPI）**：ST7789 采用 4 线 SPI。`CS` 选中器件，`DC` 区分命令/数据，`RESET` 复位，`BL` 由 LEDC 输出 PWM 调光。固件按 `320×240`、RGB565、SPI mode 0、40 MHz 配置，并通过 `swap_xy` + `mirror_y` 适配横屏；显示数据由 DMA 搬运，降低 CPU 占用。
 2. **AHT25（I2C）**：I2C 为开漏总线，SDA/SCL 必须上拉。AHT25 地址 `0x38`，发送 `0xAC 0x33 0x00` 触发测量，延时约 90 ms 后读 7 字节：状态 + 20 bit 湿度 + 20 bit 温度。`climate_daemon.lua` 每 15 s 采样一次，写入 `/fatfs/static/climate.txt`，System UI 读取后显示；总线连续失败会重新初始化，并尝试 `(SDA,SCL)=(10,11)` 与 `(11,10)` 两种接法。
 3. **按键**：GPIO 配置为内部上拉输入，按键另一端接地，因此按下读到低电平。固件 20 ms 轮询、连续 3 次采样去抖；短按切换表盘主题/对话翻页，长按 1 s 呼出管理页二维码。GPIO 号来自 `/fatfs/static/ui_button.txt`（当前为 `21`），文件不存在则禁用。
-4. **PIR（HC-SR501）**：OUT 为 3.3 V 数字电平，固件按数字输入读取；模块需要约 30–60 s 预热，跳线选 **H（可重复触发）**。5 V 电源纹波会造成周期性假触发，软件用 1.5 s 持续确认去抖，根治需干净 5 V 或 VCC-GND 并 100 µF 电容。
-5. **WS2812**：单线归零码协议（约 800 kHz，GRB 顺序），通常由 RMT 外设发送。5 V 供电时 3.3 V 数据高电平处于临界，建议加电平转换（或串联二极管降压供电）；9 颗全白约 540 mA，必须独立 5 V 供电并共地，电源入口并 100 µF 电容。
-6. **供电与共地**：所有外接模块必须与 ESP32 **共地**，否则 GPIO 电平没有参考。LCD、AHT25 用 3.3 V；PIR、WS2812 用 5 V。接任何外设前先用万用表确认电压与极性；WS2812 曾因未知电压电源整条损坏。
+4. **拨轮编码器**：A/B 两相相差 90°，固件 1 ms 采样正交状态机，累计 4 个边沿为一个机械档位。时钟界面（`flip1`/`flip2`）上拨切换上一主题、下拨切换下一主题；对话界面上拨向上翻页、下拨向下翻页；二维码界面忽略。默认引脚 `GPIO12/13`；方向相反或换脚时在 `/fatfs/static/ui_encoder.txt` 写 `A B [1]`（第三位 `1` 反向）。按压键与轻触按键并联到 GPIO21，沿用短按/长按逻辑。
+5. **PIR（HC-SR501）**：OUT 为 3.3 V 数字电平，固件按数字输入读取；模块需要约 30–60 s 预热，跳线选 **H（可重复触发）**。5 V 电源纹波会造成周期性假触发，软件用 1.5 s 持续确认去抖，根治需干净 5 V 或 VCC-GND 并 100 µF 电容。
+6. **WS2812**：单线归零码协议（约 800 kHz，GRB 顺序），通常由 RMT 外设发送。5 V 供电时 3.3 V 数据高电平处于临界，建议加电平转换（或串联二极管降压供电）；9 颗全白约 540 mA，必须独立 5 V 供电并共地，电源入口并 100 µF 电容。
+7. **供电与共地**：所有外接模块必须与 ESP32 **共地**，否则 GPIO 电平没有参考。LCD、AHT25、拨轮用 3.3 V；PIR、WS2812 用 5 V。接任何外设前先用万用表确认电压与极性；WS2812 曾因未知电压电源整条损坏。
 
 ### 相关配置位置
 
@@ -256,6 +271,7 @@ HC-SR501 OUT -> GPIO8
 | LCD / 背光 / SPI / RMT / I2C0 | `application/edge_agent/boards/espressif/esp32_S3_DevKitC_1_N32R16V_breadboard/board_devices.yaml`、`board_peripherals.yaml` |
 | AHT25 引脚与采样 | `tools/device_scripts/climate_daemon.lua` |
 | 按键 GPIO | `/fatfs/static/ui_button.txt`（设备端），模板见 `tools/device_scripts/ui_button.txt` |
+| 拨轮 A/B GPIO、方向 | `/fatfs/static/ui_encoder.txt`（如 `12 13`，第三位 `1` 反向），模板见 `tools/device_scripts/ui_encoder.txt` |
 | PIR 引脚与去抖 | `tools/device_scripts/pir_daemon.lua` |
 
 ## Development Plan

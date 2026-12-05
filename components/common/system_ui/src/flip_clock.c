@@ -308,6 +308,13 @@ esp_err_t system_ui_flip_next_theme(void)
     return system_ui_reload_home();
 }
 
+esp_err_t system_ui_flip_prev_theme(void)
+{
+    int prev = (system_ui_flip_get_theme() + FLIP_THEME_COUNT - 1) % FLIP_THEME_COUNT;
+    ESP_RETURN_ON_ERROR(system_ui_flip_set_theme(prev), SYSTEM_UI_TAG, "set theme failed");
+    return system_ui_reload_home();
+}
+
 /* ---------- LVGL widgets ---------- */
 
 static lv_obj_t *flip_box(lv_obj_t *parent, int x, int y, int w, int h,

@@ -335,6 +335,29 @@ bool system_ui_chat_page_down_locked(void)
     return true;
 }
 
+bool system_ui_chat_page_up_locked(void)
+{
+    if (!s_chat.visible || !s_chat.list) {
+        return false;
+    }
+    int32_t view_h = lv_obj_get_height(s_chat.list);
+    int32_t y = lv_obj_get_scroll_y(s_chat.list);
+    if (y <= 0) {
+        return false;
+    }
+    int32_t step = view_h - CHAT_PAGE_STEP_MIN;
+    if (step < CHAT_PAGE_STEP_MIN) {
+        step = CHAT_PAGE_STEP_MIN;
+    }
+    int32_t target = y - step;
+    if (target < 0) {
+        target = 0;
+    }
+    lv_obj_scroll_to_y(s_chat.list, target, LV_ANIM_ON);
+    chat_restart_hide_timer_locked();
+    return true;
+}
+
 bool system_ui_chat_is_visible(void)
 {
     return s_chat.visible;

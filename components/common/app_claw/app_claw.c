@@ -661,6 +661,10 @@ esp_err_t app_claw_ui_start(void)
     if (button_err != ESP_OK) {
         ESP_LOGW(TAG, "theme button start failed: %s", esp_err_to_name(button_err));
     }
+    esp_err_t encoder_err = system_ui_encoder_start();
+    if (encoder_err != ESP_OK) {
+        ESP_LOGW(TAG, "encoder start failed: %s", esp_err_to_name(encoder_err));
+    }
     esp_err_t mem_err = system_ui_mem_monitor_start();
     if (mem_err != ESP_OK) {
         ESP_LOGW(TAG, "memory monitor start failed: %s", esp_err_to_name(mem_err));
