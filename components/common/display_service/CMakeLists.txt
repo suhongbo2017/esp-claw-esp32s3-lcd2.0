@@ -1,0 +1,13 @@
+idf_component_register(
+    SRCS
+        "src/display_service.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        claw_core
+        esp_board_manager
+        esp_lcd
+        esp_lcd_touch
+        esp_lvgl_adapter
+        lvgl
+)

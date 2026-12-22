@@ -1,0 +1,49 @@
+name: Build firmware
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ESP32-S3 firmware
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v6.0.2
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure board (16 MB)
+        working-directory: application/edge_agent
+        run: |
+          . $IDF_PATH/export.sh
+          python -m pip install --quiet esp-bmgr-assist
+          idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1_N32R16V_breadboard
+          python ../../tools/ci/patch_board_defaults.py
+          idf.py update-dependencies
+          idf.py reconfigure
+
+      - name: Build
+        working-directory: application/edge_agent
+        run: |
+          . $IDF_PATH/export.sh
+          idf.py build
+
+      - name: Collect images
+        working-directory: application/edge_agent
+        run: |
+          mkdir -p artifact
+          cp build/edge_agent.bin build/system.bin build/storage.bin build/ota_data_initial.bin artifact/
+          cp build/bootloader/bootloader.bin build/partition_table/partition-table.bin artifact/
+
+      - name: Upload firmware images
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp-claw-esp32s3-firmware
+          path: application/edge_agent/artifact
+          retention-days: 14
