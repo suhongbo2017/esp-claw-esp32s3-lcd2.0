@@ -24,7 +24,7 @@
  *
  * Mapping:
  *   chat view : rotate up -> page up, rotate down -> page down
- *   flip clock: rotate up -> previous theme, rotate down -> next theme
+ *   home clock: rotate up -> previous clock style, rotate down -> next clock style
  *   QR view   : ignored
  */
 
@@ -36,7 +36,6 @@ typedef struct {
     int pin_a;
     int pin_b;
     bool invert;
-    int style;
 } encoder_config_t;
 
 static TaskHandle_t s_encoder_task;
@@ -105,13 +104,10 @@ static void encoder_apply_step(int direction)
     if (system_ui_qr_is_visible()) {
         return;
     }
-    if (s_encoder_cfg.style != 1 && s_encoder_cfg.style != 2) {
-        return;
-    }
     if (direction > 0) {
-        (void)system_ui_flip_next_theme();
+        (void)system_ui_clock_style_cycle(1);
     } else {
-        (void)system_ui_flip_prev_theme();
+        (void)system_ui_clock_style_cycle(-1);
     }
 }
 
@@ -176,7 +172,6 @@ esp_err_t system_ui_encoder_start(void)
     };
     ESP_RETURN_ON_ERROR(gpio_config(&cfg), SYSTEM_UI_TAG, "encoder gpio config failed");
 
-    s_encoder_cfg.style = system_ui_flip_style_from_disk();
     s_encoder_prev = (gpio_get_level(s_encoder_cfg.pin_a) << 1) | gpio_get_level(s_encoder_cfg.pin_b);
     s_encoder_accumulator = 0;
 

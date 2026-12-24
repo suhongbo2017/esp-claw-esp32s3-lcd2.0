@@ -32,10 +32,29 @@ const InfoRow: Component<{ label: string; value?: string; mono?: boolean }> = (p
 
 const DIAL_STYLE_FILE = '/static/ui_style.txt';
 const ORIENTATION_FILE = '/static/ui_orientation.txt';
-type DialStyle = 'flip1' | 'flip2' | 'face4' | 'classic';
+type DialStyle =
+  | 'style1'
+  | 'style2'
+  | 'style3'
+  | 'style4'
+  | 'style5'
+  | 'style6'
+  | 'style7'
+  | 'style8'
+  | 'style9'
+  | 'style10'
+  | 'flip1'
+  | 'flip2'
+  | 'face4'
+  | 'classic';
 type ScreenOrientation = 'normal' | 'reverse';
 
 function dialFromFile(content: string): DialStyle {
+  for (let n = 10; n >= 1; n -= 1) {
+    if (content.includes(`style${n}`)) {
+      return `style${n}` as DialStyle;
+    }
+  }
   if (content.includes('face4')) return 'face4';
   if (content.includes('flip2')) return 'flip2';
   if (content.includes('flip1')) return 'flip1';
@@ -165,6 +184,16 @@ export const StatusPage: Component<{ onRestartRequest: () => void }> = (props) =
               disabled={dialLoading() || dialSaving()}
               onInput={(event) => setDial(event.currentTarget.value as DialStyle)}
             >
+              <option value="style1">{t('dialStyle1') as string}</option>
+              <option value="style2">{t('dialStyle2') as string}</option>
+              <option value="style3">{t('dialStyle3') as string}</option>
+              <option value="style4">{t('dialStyle4') as string}</option>
+              <option value="style5">{t('dialStyle5') as string}</option>
+              <option value="style6">{t('dialStyle6') as string}</option>
+              <option value="style7">{t('dialStyle7') as string}</option>
+              <option value="style8">{t('dialStyle8') as string}</option>
+              <option value="style9">{t('dialStyle9') as string}</option>
+              <option value="style10">{t('dialStyle10') as string}</option>
               <option value="flip1">{t('dialFlip1') as string}</option>
               <option value="flip2">{t('dialFlip2') as string}</option>
               <option value="face4">{t('dialFace4') as string}</option>

@@ -175,10 +175,10 @@ python tools/web_flasher/package.py
 
 | 路径 | 作用 | 写入方 |
 |---|---|---|
-| `static/ui_style.txt` | 主界面布局：`flip1`（单行六卡）/ `flip2`（大时分卡）/ `face4`（大数字 HH:MM + 右侧小秒，沿用经典钟的时间/日期区域）/ 其它值 = 经典大时钟 | 手动 / HTTP 上传 |
+| `static/ui_style.txt` | 主界面布局：`style1`..`style10`（经典翻页 / 极简大字 / 左大右栏 / 整块玻璃 / 模拟表盘 / 堆叠排版 / 复古 LCD / 点阵 LED / 磁贴仪表盘 / 橙黑分栏）；旧值 `flip1`/`flip2`/`face4` 仍兼容，其它值 = 经典大时钟 | 手动 / HTTP / 按钮 / 拨轮 |
 | `static/ui_orientation.txt` | 屏幕方向：`180` = 旋转 180°（屏幕装反时使用）；文件不存在或 `0` = 正常方向 | 管理页 / 手动 |
-| `static/ui_theme.txt` | 主题序号 `0..4` | 手写或按钮切换 |
-| `static/ui_button.txt` | 主题按钮 GPIO 号（本机为 `21`）；文件不存在 = 禁用按钮 | 手动 |
+| `static/ui_theme.txt` | 旧 flip 样式的主题序号 `0..4`（`style1` 固定使用琥珀主题 0） | 手写 |
+| `static/ui_button.txt` | 时钟样式按钮 GPIO 号（本机为 `21`）；文件不存在 = 禁用按钮 | 手动 |
 | `static/climate.txt` | `25.3,38.4`（温度, 湿度）由温湿度守护写入 | `climate_daemon.lua` |
 | `static/pir_state.txt` | `0`/`1` 人体感应状态（UI 当前不再显示；**当前设备未部署**，见 §8） | `pir_daemon.lua` |
 | `fonts/NotoSansSC-Regular-sub.ttf` | **粗体 UI 字体**（DATA 优先于 /system 同名文件） | 手动上传 |
@@ -192,7 +192,7 @@ curl -X POST --data-binary @file "http://<IP>/api/files/upload?path=/static/file
 curl -X POST -H "Content-Type: application/json" -d '{"path":"/fonts"}' http://<IP>/api/files/mkdir
 ```
 
-管理页切换表盘：`系统状态 → 显示 → 表盘`，选择后点“应用”，设备重启生效（写入 `static/ui_style.txt`）。
+管理页切换表盘：`系统状态 → 显示 → 表盘`，可选择 `style1`..`style10`（以及旧值）后点“应用”；写入 `static/ui_style.txt`，设备按钮/拨轮也会循环切换这 10 个样式。
 管理页调整屏幕方向：`系统状态 → 显示 → 屏幕方向`，选择“旋转 180°（屏幕装反）”后点“应用”，设备重启生效（写入 `static/ui_orientation.txt`）。
 
 串口 CLI（115200，8N1）：
@@ -213,15 +213,16 @@ wifi --status                                         # 查看 IP / 连接状态
 
 | 文件 | 职责 |
 |---|---|
-| `components/common/system_ui/src/flip_clock.c` | `flip1`/`flip2` 布局、主题表、翻页动画、信息区刷新（新增） |
+| `components/common/system_ui/src/flip_clock.c` | 旧 `flip1`/`flip2` 布局、主题表、翻页动画、信息区刷新 |
+| `components/common/system_ui/src/clock_styles.c` | `style1`..`style10` 10 个时钟样式：样式 1 复用翻页钟，其余为 LVGL 轻量布局（含七段 LCD、点阵 Canvas、模拟指针、橙黑分栏） |
 | `components/common/system_ui/src/lunar_calc.c` | 公历→农历换算（1900–2100 数据表）+ 中文格式化（新增） |
 | `components/common/system_ui/src/chat_view.c` | 对话视图：白底黑字气泡消息流 + 时间戳 + 按钮翻页（新增） |
 | `components/common/system_ui/src/qr_view.c` | LAN 管理页二维码浮层：长按呼出、30 s 自动隐藏、STA IP/AP 回退（新增） |
-| `components/common/system_ui/src/theme_button.c` | 硬件按钮：短按切主题/对话翻页，长按 1 s 呼出二维码（新增） |
+| `components/common/system_ui/src/theme_button.c` | 硬件按钮：短按切 10 个时钟样式/对话翻页，长按 1 s 呼出二维码 |
 | `components/claw_modules/claw_event_router/*` | 新增可选事件观察者钩子 `event_hook`（修改） |
-| `components/common/system_ui/src/home_screen.c` | 主页创建；按 `ui_style.txt` 分流 `flip1`/`flip2`/`face4`/经典时钟（修改） |
+| `components/common/system_ui/src/home_screen.c` | 主页创建；按 `ui_style.txt` 分流 `style1`..`style10`、旧 `flip1`/`flip2`/`face4` 与经典时钟 |
 | `components/common/system_ui/src/system_ui.c` | UI 事件任务新增 `QR_SHOW`/`QR_HIDE`，网络状态携带 STA IP（修改） |
-| `components/common/system_ui/src/font_assets.c` | 新增 20 px 小字号字体实例 `s_ui.small_font`（修改） |
+| `components/common/system_ui/src/font_assets.c` | 字体实例：默认 / 小号 / 中号 / 标题 / 70 px 时钟，以及对应 fallback |
 | `components/common/system_ui/src/mem_monitor.c` | 每 60 s 打印内部 RAM/PSRAM 水位（新增） |
 | `components/common/system_ui/include/system_ui.h` | 对外新增 `system_ui_theme_button_start()` / `system_ui_flip_next_theme()` / `system_ui_qr_show()`（修改） |
 | `components/common/app_claw/app_claw.c` | UI 启动后拉起按钮与内存监控；注册路由钩子镜像对话；网络状态带 STA IP（修改） |
@@ -306,7 +307,7 @@ IM / 本地 WebChat 消息
 | 当前界面 | 按下后 |
 |---|---|
 | 任意界面（长按 1 s） | 呼出 LAN 管理页二维码，30 s 无操作自动隐藏 |
-| 时钟 | 切换主题（`system_ui_flip_next_theme()`） |
+| 时钟 | 切换到下一个时钟样式（`system_ui_clock_style_cycle(1)`） |
 | 对话（未到底） | 向下翻一页（视口高 − 40 px，动画滚动），并重置 30 s 计时 |
 | 对话（到底） | 关闭对话，回到时钟 |
 | 二维码 | 关闭二维码，回到原界面 |
@@ -319,11 +320,11 @@ IM / 本地 WebChat 消息
 
 - 在 `/fatfs/static/ui_button.txt` 写入 GPIO 编号（本机为 `21`）后重启生效
 - 接线：GPIO ↔ 按键 ↔ GND，内部上拉，20 ms 轮询 + 3 次采样去抖
-- 短按 → `system_ui_flip_next_theme()`：写 `ui_theme.txt` → `system_ui_reload_home()` 立即重绘（无需重启）；对话界面则翻页/关闭
+- 短按 → `system_ui_clock_style_cycle(1)`：写 `ui_style.txt`（`style1`..`style10`）→ `system_ui_reload_home()` 立即重绘（无需重启）；对话界面则翻页/关闭
 - 长按 1 s → `system_ui_qr_show()`：呼出管理页二维码；二维码可见时短按关闭
 - 拨轮（增量编码器）：默认 A=`GPIO12`、B=`GPIO13`，公共端 GND；`/fatfs/static/ui_encoder.txt` 可写成 `A B [1]` 覆盖引脚，第三位 `1` 反向
   - 1 ms 采样正交状态机，4 个边沿 = 1 个机械档位
-  - `flip1`/`flip2` 时钟：上拨上一主题、下拨下一主题；`face4`/经典时钟忽略
+  - 时钟：上拨上一时钟样式、下拨下一时钟样式（10 个样式循环）
   - 对话：上拨向上翻页、下拨向下翻页；二维码界面忽略
   - 拨轮按压键与轻触按键并联到 `GPIO21`，沿用短按/长按语义
 
@@ -468,7 +469,7 @@ mem: internal free=178775 largest=106496 min=178775 psram=7004936 total=7151680
 | PIR 假触发 | 5 V 由升压模块供电时存在纹波噪声（示波器可见周期脉冲）；软件 1.5 s 去抖已缓解，根治需换干净 5 V 或加 100 µF 电容。UI 已移除感应显示 |
 | 音频 | 未接 I2S 器件，开机日志的 `audio_dac/audio_adc` 报错可忽略 |
 | 底部空白区 | y≈172–234 已用于网络提示：已连接显示 IP，未连接显示 AP SSID 与 `192.168.4.1` 配网方式 |
-| 硬件按钮（GPIO21） | 短按切主题/对话翻页/关闭，长按 1 s 呼出管理页二维码；`ui_button.txt=21` 已配置；物理按键尚未焊接，仅用短接验证过主题切换，长按未实机验证 |
+| 硬件按钮（GPIO21） | 短按切时钟样式/对话翻页/关闭，长按 1 s 呼出管理页二维码；`ui_button.txt=21` 已配置；物理按键尚未焊接，仅用短接验证过样式切换，长按未实机验证 |
 | 农历节气/节日 | 仅实现年月日，节气与节日未做 |
 | 远程 OTA | **已放弃**：分区表移除了 ota_1，只有单 app 槽；升级请用 USB 烧录 |
 | 内部 RAM 碎片化 | 89 KB 剩余但最大连续块仅 31 KB；加 DMA/TLS 密集型功能前先看 `mem:` 日志 |
@@ -489,7 +490,7 @@ mem: internal free=178775 largest=106496 min=178775 psram=7004936 total=7151680
 6. 烧录（§2.5）
 7. 上传 §3 的运行时文件与粗体字体，`router --reload`
 8. 重启，确认日志出现：
-   - `system_ui: flip clock style from disk: 1`
+   - `system_ui: clock style 1 active`（或 `flip clock style from disk: 1`）
    - `system_ui: flip clock theme: 0`
    - `climate: found AHT at 0x38 on sda=10 scl=11`
    - `climate: 25.x C  xx.x %`

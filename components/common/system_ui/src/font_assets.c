@@ -166,6 +166,15 @@ void system_ui_create_font_locked(const char *font_path, uint32_t font_size)
     if (!s_ui.clock_font) {
         ESP_LOGW(SYSTEM_UI_TAG, "ui clock font load failed: %s", s_ui.font_path);
     }
+    uint32_t big_clock_font_size = (uint32_t)system_ui_clamp_i32(system_ui_short_side_from(s_ui.width, s_ui.height) * 285 / 1000, 56, SYSTEM_UI_CLOCK_FONT_SIZE);
+    s_ui.big_clock_font = lv_tiny_ttf_create_data_ex(font_data,
+                                                     font_data_size,
+                                                     big_clock_font_size,
+                                                     LV_FONT_KERNING_NORMAL,
+                                                     LV_TINY_TTF_CACHE_GLYPH_CNT);
+    if (!s_ui.big_clock_font) {
+        ESP_LOGW(SYSTEM_UI_TAG, "ui big clock font load failed: %s", s_ui.font_path);
+    }
     uint32_t small_font_size = (uint32_t)system_ui_clamp_i32(system_ui_short_side_from(s_ui.width, s_ui.height) * 85 / 1000, 12, 22);
     s_ui.small_font = lv_tiny_ttf_create_data_ex(font_data,
                                                  font_data_size,
@@ -174,6 +183,24 @@ void system_ui_create_font_locked(const char *font_path, uint32_t font_size)
                                                  LV_TINY_TTF_CACHE_GLYPH_CNT);
     if (!s_ui.small_font) {
         ESP_LOGW(SYSTEM_UI_TAG, "ui small font load failed: %s", s_ui.font_path);
+    }
+    uint32_t medium_font_size = (uint32_t)system_ui_clamp_i32(system_ui_short_side_from(s_ui.width, s_ui.height) * 175 / 1000, 32, 48);
+    s_ui.medium_font = lv_tiny_ttf_create_data_ex(font_data,
+                                                  font_data_size,
+                                                  medium_font_size,
+                                                  LV_FONT_KERNING_NORMAL,
+                                                  LV_TINY_TTF_CACHE_GLYPH_CNT);
+    if (!s_ui.medium_font) {
+        ESP_LOGW(SYSTEM_UI_TAG, "ui medium font load failed: %s", s_ui.font_path);
+    }
+    uint32_t caption_font_size = (uint32_t)system_ui_clamp_i32(system_ui_short_side_from(s_ui.width, s_ui.height) * 60 / 1000, 12, 18);
+    s_ui.caption_font = lv_tiny_ttf_create_data_ex(font_data,
+                                                   font_data_size,
+                                                   caption_font_size,
+                                                   LV_FONT_KERNING_NORMAL,
+                                                   LV_TINY_TTF_CACHE_GLYPH_CNT);
+    if (!s_ui.caption_font) {
+        ESP_LOGW(SYSTEM_UI_TAG, "ui caption font load failed: %s", s_ui.font_path);
     }
 
     /* Optional system-only fallback for glyphs missing from the DATA font
@@ -188,17 +215,35 @@ void system_ui_create_font_locked(const char *font_path, uint32_t font_size)
         s_ui.fallback_clock_font = lv_tiny_ttf_create_data_ex(fallback_data, fallback_size,
                                                               clock_font_size, LV_FONT_KERNING_NORMAL,
                                                               LV_TINY_TTF_CACHE_GLYPH_CNT);
+        s_ui.fallback_big_clock_font = lv_tiny_ttf_create_data_ex(fallback_data, fallback_size,
+                                                                  big_clock_font_size, LV_FONT_KERNING_NORMAL,
+                                                                  LV_TINY_TTF_CACHE_GLYPH_CNT);
         s_ui.fallback_small_font = lv_tiny_ttf_create_data_ex(fallback_data, fallback_size,
                                                               small_font_size, LV_FONT_KERNING_NORMAL,
                                                               LV_TINY_TTF_CACHE_GLYPH_CNT);
+        s_ui.fallback_medium_font = lv_tiny_ttf_create_data_ex(fallback_data, fallback_size,
+                                                               medium_font_size, LV_FONT_KERNING_NORMAL,
+                                                               LV_TINY_TTF_CACHE_GLYPH_CNT);
+        s_ui.fallback_caption_font = lv_tiny_ttf_create_data_ex(fallback_data, fallback_size,
+                                                                caption_font_size, LV_FONT_KERNING_NORMAL,
+                                                                LV_TINY_TTF_CACHE_GLYPH_CNT);
         if (s_ui.font && s_ui.fallback_font) {
             s_ui.font->fallback = s_ui.fallback_font;
         }
         if (s_ui.clock_font && s_ui.fallback_clock_font) {
             s_ui.clock_font->fallback = s_ui.fallback_clock_font;
         }
+        if (s_ui.big_clock_font && s_ui.fallback_big_clock_font) {
+            s_ui.big_clock_font->fallback = s_ui.fallback_big_clock_font;
+        }
         if (s_ui.small_font && s_ui.fallback_small_font) {
             s_ui.small_font->fallback = s_ui.fallback_small_font;
+        }
+        if (s_ui.medium_font && s_ui.fallback_medium_font) {
+            s_ui.medium_font->fallback = s_ui.fallback_medium_font;
+        }
+        if (s_ui.caption_font && s_ui.fallback_caption_font) {
+            s_ui.caption_font->fallback = s_ui.fallback_caption_font;
         }
         s_ui.fallback_data = fallback_data;
         s_ui.fallback_data_size = fallback_size;
@@ -227,9 +272,21 @@ void system_ui_destroy_font_locked(void)
         lv_tiny_ttf_destroy(s_ui.small_font);
         s_ui.small_font = NULL;
     }
+    if (s_ui.medium_font) {
+        lv_tiny_ttf_destroy(s_ui.medium_font);
+        s_ui.medium_font = NULL;
+    }
+    if (s_ui.caption_font) {
+        lv_tiny_ttf_destroy(s_ui.caption_font);
+        s_ui.caption_font = NULL;
+    }
     if (s_ui.clock_font) {
         lv_tiny_ttf_destroy(s_ui.clock_font);
         s_ui.clock_font = NULL;
+    }
+    if (s_ui.big_clock_font) {
+        lv_tiny_ttf_destroy(s_ui.big_clock_font);
+        s_ui.big_clock_font = NULL;
     }
     if (s_ui.font) {
         lv_tiny_ttf_destroy(s_ui.font);
@@ -239,9 +296,21 @@ void system_ui_destroy_font_locked(void)
         lv_tiny_ttf_destroy(s_ui.fallback_small_font);
         s_ui.fallback_small_font = NULL;
     }
+    if (s_ui.fallback_medium_font) {
+        lv_tiny_ttf_destroy(s_ui.fallback_medium_font);
+        s_ui.fallback_medium_font = NULL;
+    }
+    if (s_ui.fallback_caption_font) {
+        lv_tiny_ttf_destroy(s_ui.fallback_caption_font);
+        s_ui.fallback_caption_font = NULL;
+    }
     if (s_ui.fallback_clock_font) {
         lv_tiny_ttf_destroy(s_ui.fallback_clock_font);
         s_ui.fallback_clock_font = NULL;
+    }
+    if (s_ui.fallback_big_clock_font) {
+        lv_tiny_ttf_destroy(s_ui.fallback_big_clock_font);
+        s_ui.fallback_big_clock_font = NULL;
     }
     if (s_ui.fallback_font) {
         lv_tiny_ttf_destroy(s_ui.fallback_font);

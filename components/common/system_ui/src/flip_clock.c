@@ -261,6 +261,15 @@ int system_ui_flip_style_from_disk(void)
             style = FLIP_STYLE_BIG4;
         } else if (strstr(buf, "flip1")) {
             style = FLIP_STYLE_ROW6;
+        } else {
+            for (int n = SYSTEM_UI_HOME_STYLE_NEW_COUNT; n >= 1; n--) {
+                char token[12];
+                snprintf(token, sizeof(token), "style%d", n);
+                if (strstr(buf, token)) {
+                    style = SYSTEM_UI_HOME_STYLE_1 + n - 1;
+                    break;
+                }
+            }
         }
     }
     fclose(fp);
@@ -350,6 +359,9 @@ static lv_obj_t *flip_label(lv_obj_t *parent, const char *text, uint32_t color, 
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     if (font_mode == FLIP_FONT_BIG) {
         system_ui_apply_clock_font(label);
+        lv_obj_set_style_text_outline_stroke_color(label, system_ui_color(color), 0);
+        lv_obj_set_style_text_outline_stroke_width(label, 2, 0);
+        lv_obj_set_style_text_outline_stroke_opa(label, LV_OPA_COVER, 0);
     } else if (font_mode == FLIP_FONT_SMALL) {
         system_ui_apply_small_font(label);
     } else {
@@ -411,6 +423,9 @@ static esp_err_t flip_card(lv_obj_t *parent, int x, int y, int w, int h,
     lv_obj_set_style_text_color(out->flap_label, system_ui_color(ink), 0);
     lv_obj_set_style_text_align(out->flap_label, LV_TEXT_ALIGN_CENTER, 0);
     system_ui_apply_clock_font(out->flap_label);
+    lv_obj_set_style_text_outline_stroke_color(out->flap_label, system_ui_color(ink), 0);
+    lv_obj_set_style_text_outline_stroke_width(out->flap_label, 2, 0);
+    lv_obj_set_style_text_outline_stroke_opa(out->flap_label, LV_OPA_COVER, 0);
     /* full card height so the flap clips exactly the upper half of the glyph */
     lv_obj_set_size(out->flap_label, w, h);
     lv_obj_set_pos(out->flap_label, 0, 0);
@@ -617,11 +632,13 @@ void system_ui_flip_delete_locked(void)
     memset(&s_flip, 0, sizeof(s_flip));
 }
 
-esp_err_t system_ui_flip_create_locked(lv_obj_t *parent, int style)
+esp_err_t system_ui_flip_create_theme_locked(lv_obj_t *parent, int style, int theme_index)
 {
     memset(&s_flip, 0, sizeof(s_flip));
     s_flip.style = style;
-    int theme_index = flip_theme_index_from_disk();
+    if (theme_index < 0 || theme_index >= FLIP_THEME_COUNT) {
+        theme_index = 0;
+    }
     s_theme = &s_themes[theme_index];
     ESP_LOGI(SYSTEM_UI_TAG, "flip clock theme: %d", theme_index);
 
@@ -685,4 +702,9 @@ static void flip_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
     system_ui_flip_tick_locked();
+}
+
+esp_err_t system_ui_flip_create_locked(lv_obj_t *parent, int style)
+{
+    return system_ui_flip_create_theme_locked(parent, style, flip_theme_index_from_disk());
 }

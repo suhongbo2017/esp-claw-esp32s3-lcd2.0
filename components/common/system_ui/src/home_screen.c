@@ -105,6 +105,7 @@ void system_ui_home_update_locked(void)
     }
     system_ui_home_update_clock_locked();
     system_ui_flip_network_update_locked();
+    system_ui_clock_style_network_update_locked();
 }
 
 static esp_err_t system_ui_home_create_status_bar_locked(const system_ui_home_layout_t *layout)
@@ -154,6 +155,10 @@ static esp_err_t system_ui_create_home_tile_locked(void)
     s_home_flip_style = system_ui_flip_style_from_disk();
     if (s_home_flip_style == SYSTEM_UI_HOME_STYLE_FACE4) {
         return system_ui_home_create_big_time_locked(layout);
+    }
+    if (s_home_flip_style >= SYSTEM_UI_HOME_STYLE_1 &&
+            s_home_flip_style < SYSTEM_UI_HOME_STYLE_1 + SYSTEM_UI_HOME_STYLE_NEW_COUNT) {
+        return system_ui_clock_style_create_locked(s_ui.home_tile, s_home_flip_style);
     }
     if (s_home_flip_style != 0) {
         return system_ui_flip_create_locked(s_ui.home_tile, s_home_flip_style);
@@ -288,6 +293,8 @@ void system_ui_delete_home_locked(void)
     if (s_ui.home_screen) {
         lv_obj_delete(s_ui.home_screen);
     }
+    /* Free the dot-matrix canvas buffer after LVGL dropped the canvas object. */
+    system_ui_clock_style_delete_locked();
     system_ui_launcher_delete_locked();
     s_ui.home_screen = NULL;
     s_ui.home_tile = NULL;

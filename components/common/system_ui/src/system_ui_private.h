@@ -232,10 +232,16 @@ typedef struct {
     size_t launcher_page_count;
     lv_font_t *font;
     lv_font_t *clock_font;
+    lv_font_t *big_clock_font;
     lv_font_t *small_font;
+    lv_font_t *medium_font;
+    lv_font_t *caption_font;
     lv_font_t *fallback_font;
     lv_font_t *fallback_clock_font;
+    lv_font_t *fallback_big_clock_font;
     lv_font_t *fallback_small_font;
+    lv_font_t *fallback_medium_font;
+    lv_font_t *fallback_caption_font;
     uint8_t *font_data;
     size_t font_data_size;
     uint8_t *fallback_data;
@@ -285,19 +291,62 @@ static inline void system_ui_apply_clock_font(lv_obj_t *obj)
     }
 }
 
+static inline void system_ui_apply_big_clock_font(lv_obj_t *obj)
+{
+    if (obj && s_ui.big_clock_font) {
+        lv_obj_set_style_text_font(obj, s_ui.big_clock_font, 0);
+    } else {
+        system_ui_apply_clock_font(obj);
+    }
+}
+
+static inline void system_ui_apply_medium_font(lv_obj_t *obj)
+{
+    if (obj && s_ui.medium_font) {
+        lv_obj_set_style_text_font(obj, s_ui.medium_font, 0);
+    } else {
+        system_ui_apply_clock_font(obj);
+    }
+}
+
+static inline void system_ui_apply_caption_font(lv_obj_t *obj)
+{
+    if (obj && s_ui.caption_font) {
+        lv_obj_set_style_text_font(obj, s_ui.caption_font, 0);
+    } else {
+        system_ui_apply_small_font(obj);
+    }
+}
+
 esp_err_t system_ui_create_home_locked(void);
 void system_ui_home_update_locked(void);
 void system_ui_delete_home_locked(void);
 
-/* Flip-clock home layouts (style selected by CLAW_PATH_DATA/static/ui_style.txt). */
-/* ui_style.txt 取值：flip1 / flip2 / face4（大数字+小秒）；其它值回落经典时钟。 */
+/* Home clock layouts (style selected by CLAW_PATH_DATA/static/ui_style.txt). */
+/* Legacy values: flip1 / flip2 / face4. New values: style1..style10. */
 #define SYSTEM_UI_HOME_STYLE_FACE4 3
+#define SYSTEM_UI_HOME_STYLE_1 10
+#define SYSTEM_UI_HOME_STYLE_2 11
+#define SYSTEM_UI_HOME_STYLE_3 12
+#define SYSTEM_UI_HOME_STYLE_4 13
+#define SYSTEM_UI_HOME_STYLE_5 14
+#define SYSTEM_UI_HOME_STYLE_6 15
+#define SYSTEM_UI_HOME_STYLE_7 16
+#define SYSTEM_UI_HOME_STYLE_8 17
+#define SYSTEM_UI_HOME_STYLE_9 18
+#define SYSTEM_UI_HOME_STYLE_10 19
+#define SYSTEM_UI_HOME_STYLE_NEW_COUNT 10
 
 int system_ui_flip_style_from_disk(void);
 esp_err_t system_ui_flip_create_locked(lv_obj_t *parent, int style);
+esp_err_t system_ui_flip_create_theme_locked(lv_obj_t *parent, int style, int theme_index);
 void system_ui_flip_delete_locked(void);
 void system_ui_flip_tick_locked(void);
 void system_ui_flip_network_update_locked(void);
+esp_err_t system_ui_clock_style_create_locked(lv_obj_t *parent, int style);
+void system_ui_clock_style_delete_locked(void);
+void system_ui_clock_style_network_update_locked(void);
+esp_err_t system_ui_clock_style_cycle(int delta);
 esp_err_t system_ui_flip_set_theme(int index);
 int system_ui_flip_get_theme(void);
 esp_err_t system_ui_flip_next_theme(void);

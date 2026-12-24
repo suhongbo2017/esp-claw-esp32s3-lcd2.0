@@ -14,11 +14,12 @@
 #include "esp_check.h"
 #include "esp_log.h"
 
-/* Theme switch button.
+/* Clock style switch button.
  *
  * Enabled only when CLAW_PATH_DATA/static/ui_button.txt contains a GPIO number.
  * The pin is read as active-low with the internal pull-up (wire the button
- * between the GPIO and GND). Each press cycles the flip-clock theme. */
+ * between the GPIO and GND). Each short press cycles the ten clock styles;
+ * long press opens the QR page. */
 
 #define THEME_BUTTON_FILE_REL "static/ui_button.txt"
 #define THEME_BUTTON_POLL_MS 20
@@ -80,8 +81,8 @@ static void theme_button_task(void *arg)
                     (void)system_ui_chat_page_down();
                 } else if (system_ui_qr_is_visible()) {
                     system_ui_qr_hide();
-                } else if (system_ui_flip_next_theme() != ESP_OK) {
-                    ESP_LOGW(SYSTEM_UI_TAG, "theme switch failed");
+                } else if (system_ui_clock_style_cycle(1) != ESP_OK) {
+                    ESP_LOGW(SYSTEM_UI_TAG, "clock style switch failed");
                 }
             }
         }

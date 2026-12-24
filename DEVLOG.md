@@ -435,6 +435,45 @@
 - **验证**：`idf.py bmgr` + `idf.py build` 通过；`edge_agent.bin` 从 `0x39e2f0`（3.79 MB）降至 `0x2a58e0`（2.78 MB，节省约 1.02 MB）；COM5 烧录 app/system 后启动无摄像头/UAC 报错，AHT25 与 `climate.txt`、管理页 HTTP、UI 字体与编码器均正常。
 - **提交**：Git 历史已重建为仅含精简树的单个根提交并强推到 `suhongbo/master`（本地旧历史备份：`D:/PI/esp-claw-full-history.bundle`）；Pages 部署工作流尚未添加（在仓库 Settings → Pages 启用后添加）。
 
+### L58 10 个时钟样式与按钮/拨轮切换
+- **需求**：把设计稿中的 10 个时钟样式全部做进固件，短按 GPIO21 按钮循环切换，拨轮同步切换，长按仍呼出二维码。
+- **实现**：
+  - 新增 `components/common/system_ui/src/clock_styles.c`：`style1` 复用翻页钟（固定琥珀主题）；`style2`..`style10` 分别为极简大字、左大右栏、整块玻璃、模拟表盘、堆叠排版、复古七段 LCD、点阵 LED（PSRAM Canvas）、磁贴仪表盘、霓虹描边。
+  - `font_assets.c` 增加中号 45 px、标题 14 px 字体及对应 fallback；`system_ui_private.h` 增加样式常量与内部接口。
+  - `ui_style.txt` 支持 `style1`..`style10`，旧 `flip1`/`flip2`/`face4`/`classic` 兼容；按钮/拨轮通过 `system_ui_clock_style_cycle()` 写入并立即重绘主页。
+  - 管理页 `系统状态 → 显示 → 表盘` 增加 10 个样式选项及中英文文案。
+- **玻璃效果**：LVGL 无实时背景模糊，采用渐变背景 + 半透明圆角面板 + 1 px 高光边框模拟；点阵样式 Canvas 缓冲约 18 KB 放 PSRAM。
+- **验证**：`npm run typecheck`、`npm run build` 通过；`idf.py reconfigure && idf.py build` 通过，`edge_agent.bin` 约 2.79 MB（app 剩余 56%）。当前设备未在 COM5 枚举，未实机烧录/目视验证。
+
+### L59 2.4 寸 320×240 时钟样式排版重排
+- **现象**：部分样式日期文字重叠/被遮挡，标题与次级信息字号偏小，固定行高不足导致文字裁切。
+- **根因**：标题字体仅 11 px；多个标签高度小于实际行高（20 px 字体行高约 30 px，33 px 字体约 49 px）；部分样式（style6、style9）日期列和秒/年标签纵向堆叠过密，style7 长农历文本宽度不足。
+- **处理**：
+  - 标题字体从 11 px 提升到 14 px（按短边 `60/1000` 计算，12–18 px 钳制）。
+  - 各样式按 320×240 重新排版：日期、星期、农历信息使用足够宽度；标签高度按字体行高统一（标题 24 px、小号 32 px、中号 52 px、时钟 82 px）。
+  - style5 表盘缩小到 132×132，消除右侧信息与底部 IP 标签重叠；style6 日期改为 `YYYY-MM-DD`，温湿度移到左下，底部 IP 独占整行；style9 顶部磁贴加高到 104 px，日期/星期/年份/状态四行不再重叠；style7 加宽农历区域并放大底部 IP 宽度。
+- **验证**：`idf.py build` 通过；烧录 COM5 后依次切换 style1 到 style10 均打印 `clock style N active`，无崩溃，内部 RAM 与 PSRAM 余量稳定。
+
+### L60 时钟数字偏小、偏细
+- **原因**：设计稿主时间使用 68–94 px、字重 700–800；固件此前只有 52 px 时钟字体和 33 px 中号字体，且内置 `NotoSansSC-Regular-sub.ttf` 只有 Regular 字重，没有 Bold 字形。
+- **处理**：
+  - 新增 `s_ui.big_clock_font`（320×240 下 68 px，钳制 56–72 px）用于 style2/3/4/6/10 的主时间；`s_ui.clock_font` 保持 52 px 供 style1 翻页钟和经典钟使用。
+  - 中号字体 33 px 提升到 42 px，用于 style5/style9 时间和各样式秒数。
+  - 因仓库无 Bold 字体文件，对时钟/中号数字叠加 2 px 同色文字描边模拟粗体；style10 仍使用自身霓虹描边。
+  - style4/style10 秒数与主时间底边重新对齐；style9 秒数宽度加宽以容纳 42 px 字体。
+- **验证**：`idf.py build` 通过（`edge_agent.bin` 0x2a9070，app 剩余 56%）；烧录 COM5 后 style1–style10 全部启动打印 `clock style N active`，无新增错误。
+
+### L61 style10 霓虹效果缺失，改为橙黑分栏
+- **现象**：`style10` 设计稿是霓虹灯管，但 LVGL 只有文字描边、没有发光模糊，实机看不到荧光效果，观感失败。
+- **处理**：`style10` 替换为「橙黑分栏」：上半部分深灰渐变 + 左侧琥珀竖条 + 白色大号时间 + 琥珀秒数；下半部分琥珀到橙色横向渐变带，显示温度、湿度、农历与 IP（深色文字）。
+- **同步**：管理页中英文文案改为“橙黑分栏 / Amber split band”，`HANDOVER.md` 同步；重建前端 `index.html.gz`。
+- **验证**：`npm run typecheck`、`npm run build`、`idf.py build` 通过；烧录 COM5 后 `style10` 启动打印 `clock style 10 active`，内部 RAM 剩余 199 KB、PSRAM 剩余 6.9 MB，无新增错误；设备当前停在 `style10` 便于目视确认。
+
+### L62 style10 橙黑分栏间距调整
+- **反馈**：元素间距偏小。
+- **处理**：上半区高度 154 → 144 px，底部信息带 86 → 96 px；日期/时间左边距 20 → 22 px、顶部 8 → 10 px；去掉 `SEC` 文字标签，秒数单独右对齐；底部温度/湿度/农历改为居中列，横向间隔约 20 px；分隔线内缩到 16 px，IP 行上下留白增大。
+- **验证**：`idf.py build` 通过（`edge_agent.bin` 0x2a8f60，app 剩余 56%）；烧录 COM5 后 `style10` 启动打印 `clock style 10 active`，无新增错误；设备当前停在 `style10`。
+
 ---
 
 ## 附：BUG 排查速查表
