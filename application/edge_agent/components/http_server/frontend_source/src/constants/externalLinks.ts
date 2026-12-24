@@ -41,7 +41,7 @@ const PROVIDER_LINKS: Record<string, ExternalLinkPair> = {
 export const TAVILY_API_KEY_URL = 'https://app.tavily.com/';
 export const BOCHA_API_KEY_URL = 'https://open.bochaai.com/';
 export const BRAVE_API_KEY_URL = 'https://api-dashboard.search.brave.com/app/keys';
-export const FLASHER_PAGE_URL = 'https://esp-claw.com/flasher/';
+export const FLASHER_PAGE_URL = 'https://suhongbo2017.github.io/esp-claw-esp32s3-lcd2.0/';
 
 export function getProviderLinks(key: string): ExternalLinkPair | undefined {
   return PROVIDER_LINKS[key];

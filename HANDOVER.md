@@ -154,20 +154,20 @@ python C:\esp-idf-6.0.2\components\esptool_py\esptool\esptool.py -p COM25 -b 921
 
 ### 2.6 网页烧录（USB / HTTPS）
 
-设备管理页是 HTTP，浏览器不允许 Web Serial，因此烧录页单独放在 HTTPS：
+设备管理页是 HTTP，浏览器不允许 Web Serial，因此烧录页由 GitHub Pages 单独以 HTTPS 提供：
 
-```bash
-# 1) 构建固件（见 §2.3 / §2.4）
-# 2) 打包烧录镜像 + 版本
-python tools/web_flasher/package.py
-# 3) 部署 docs 站点（HTTPS），打开 https://<docs-site>/flasher/
-```
-
-- 镜像写入 `docs/public/flasher/firmware/`（gitignore），manifest 同时写入版本；部署 docs 前必须重新执行打包脚本。
+- 地址：`https://suhongbo2017.github.io/esp-claw-esp32s3-lcd2.0/`
+- 首次启用需在 GitHub 仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
+- `.github/workflows/build.yml` 在 `master` 推送或手动触发时：
+  1. 构建 ESP32-S3 固件并上传 artifact；
+  2. 下载 artifact 到 `application/edge_agent/build`；
+  3. 执行 `python3 tools/web_flasher/package.py --build-dir application/edge_agent/build`；
+  4. 上传 `docs/public/flasher` 并通过 `actions/deploy-pages` 发布。
+- 本地手动打包仍可执行 `python tools/web_flasher/package.py`；镜像写入 `docs/public/flasher/firmware/`。
 - **升级固件**：bootloader + 分区表 + ota_data + app + system，保留 DATA。
 - **完整安装**：额外写 `storage.bin`，清空 DATA（适合新芯片/恢复出厂）。
-- 管理页入口：`系统状态 → 固件烧录 → 打开网页烧录`，地址常量在 `frontend_source/src/constants/externalLinks.ts` 的 `FLASHER_PAGE_URL`。
-- **注意**：`https://esp-claw.com/flasher/` 是上游站点，不包含本定制 fork 的 flasher（实测 404）；需把 `docs/public/flasher` 部署到自己的 HTTPS 站点后修改 `FLASHER_PAGE_URL`，否则只能继续 USB 线刷。
+- 管理页入口：`系统状态 → 固件烧录 → 打开网页烧录`，地址常量在 `frontend_source/src/constants/externalLinks.ts` 的 `FLASHER_PAGE_URL`（已指向上述 Pages 地址）。
+- 网页烧录仍是 USB 线刷，只是通过浏览器 Web Serial 执行；需要桌面 Chrome/Edge 和 USB 数据线。
 
 ---
 

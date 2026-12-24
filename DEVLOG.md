@@ -474,6 +474,14 @@
 - **处理**：上半区高度 154 → 144 px，底部信息带 86 → 96 px；日期/时间左边距 20 → 22 px、顶部 8 → 10 px；去掉 `SEC` 文字标签，秒数单独右对齐；底部温度/湿度/农历改为居中列，横向间隔约 20 px；分隔线内缩到 16 px，IP 行上下留白增大。
 - **验证**：`idf.py build` 通过（`edge_agent.bin` 0x2a8f60，app 剩余 56%）；烧录 COM5 后 `style10` 启动打印 `clock style 10 active`，无新增错误；设备当前停在 `style10`。
 
+### L63 启用 GitHub Pages 网页烧录
+- **改动**：
+  - `externalLinks.ts` 的 `FLASHER_PAGE_URL` 从上游 `https://esp-claw.com/flasher/`（404）改为 `https://suhongbo2017.github.io/esp-claw-esp32s3-lcd2.0/`。
+  - `.github/workflows/build.yml` 新增 `deploy-pages` job：下载固件 artifact、还原 build 目录结构、执行 `tools/web_flasher/package.py`，再通过 `actions/configure-pages@v5` / `actions/upload-pages-artifact@v3` / `actions/deploy-pages@v4` 发布 `docs/public/flasher/`。
+  - `HANDOVER.md` 更新网页烧录说明。
+- **前置条件**：GitHub 仓库 Settings → Pages → Source 需设为 **GitHub Actions**。
+- **验证**：`npm run typecheck`、`npm run build`、`idf.py build` 通过（见最终提交）。
+
 ---
 
 ## 附：BUG 排查速查表

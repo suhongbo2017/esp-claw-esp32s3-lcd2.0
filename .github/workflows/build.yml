@@ -47,3 +47,42 @@ jobs:
           name: esp-claw-esp32s3-firmware
           path: application/edge_agent/artifact
           retention-days: 14
+
+  deploy-pages:
+    name: Deploy web flasher
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download firmware images
+        uses: actions/download-artifact@v4
+        with:
+          name: esp-claw-esp32s3-firmware
+          path: application/edge_agent/artifact
+
+      - name: Stage web flasher
+        run: |
+          ART=application/edge_agent/artifact
+          BUILD=application/edge_agent/build
+          mkdir -p "$BUILD/bootloader" "$BUILD/partition_table"
+          cp "$ART/bootloader.bin" "$BUILD/bootloader/bootloader.bin"
+          cp "$ART/partition-table.bin" "$BUILD/partition_table/partition-table.bin"
+          cp "$ART/edge_agent.bin" "$ART/system.bin" "$ART/storage.bin" "$ART/ota_data_initial.bin" "$BUILD/"
+          python3 tools/web_flasher/package.py --build-dir "$BUILD"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/public/flasher
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
